@@ -18,9 +18,7 @@ const TOTAL_TREES = 500
 const PINE_COUNT = 320
 const BIRCH_COUNT = TOTAL_TREES - PINE_COUNT
 
-const TOTAL_UNDERGROWTH = 600
-const GRASS_COUNT = 380
-const BUSH_COUNT = TOTAL_UNDERGROWTH - GRASS_COUNT
+const BUSH_COUNT = 220
 
 const ROCK_COUNT = 300
 
@@ -173,30 +171,6 @@ function GLBInstanceGroup({
   )
 }
 
-function createCrossedTuftGeometry(): THREE.BufferGeometry {
-  const positions: number[] = []
-  const normals: number[] = []
-  const uvs: number[] = []
-  const indices: number[] = []
-  const w = 0.9
-  const h = 0.72
-  ;[0, Math.PI / 3, (Math.PI * 2) / 3].forEach((ang, idx) => {
-    const cx = Math.cos(ang) * (w / 2)
-    const cz = Math.sin(ang) * (w / 2)
-    const base = idx * 4
-    positions.push(-cx, 0, -cz, cx, 0, cz, cx, h, cz, -cx, h, -cz)
-    for (let k = 0; k < 4; k++) normals.push(0, 1, 0)
-    uvs.push(0, 0, 1, 0, 1, 1, 0, 1)
-    indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
-  })
-  const geo = new THREE.BufferGeometry()
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
-  geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3))
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2))
-  geo.setIndex(indices)
-  return geo
-}
-
 function createBirchBarkTexture(): THREE.CanvasTexture {
   const size = 128
   const canvas = document.createElement('canvas')
@@ -257,7 +231,6 @@ export function NatureInstances() {
   const pineCanopyRef = useRef<THREE.InstancedMesh>(null)
   const birchTrunkRef = useRef<THREE.InstancedMesh>(null)
   const birchCrownRef = useRef<THREE.InstancedMesh>(null)
-  const grassRef = useRef<THREE.InstancedMesh>(null)
   const bushRef = useRef<THREE.InstancedMesh>(null)
   const berryRef = useRef<THREE.InstancedMesh>(null)
   const rockRef = useRef<THREE.InstancedMesh>(null)
@@ -275,9 +248,47 @@ export function NatureInstances() {
 
     const pines: TransformEntry[] = []
     const birches: TransformEntry[] = []
-    const grasses: TransformEntry[] = []
     const bushes: TransformEntry[] = []
     const rocks: TransformEntry[] = []
+
+    // Framing trees & lush grass tufts along the southern sunlit forest road (Screenshot 2)
+    for (let i = 0; i < 24; i++) {
+      const side = i % 2 === 0 ? -1 : 1
+      const rx = side * (6.2 + rng() * 11.5)
+      const rz = 60 + rng() * 26
+      if (Math.abs(rx - -6.8) < 4.5 && Math.abs(rz - 67.5) < 4.5) continue
+      if (Math.abs(rx - 5.4) < 3.0 && Math.abs(rz - 69.5) < 3.0) continue
+      const ry = getTerrainHeight(rx, rz, seed)
+      if (ry < 2.2) continue
+      const s = 0.85 + rng() * 0.55
+      if (i % 3 === 0) {
+        birches.push({
+          x: rx,
+          y: ry - 0.12,
+          z: rz,
+          scaleX: s,
+          scaleY: s * 1.05,
+          scaleZ: s,
+          rotX: 0,
+          rotY: rng() * Math.PI * 2,
+          rotZ: 0,
+          tint: rng(),
+        })
+      } else {
+        pines.push({
+          x: rx,
+          y: ry - 0.14,
+          z: rz,
+          scaleX: s,
+          scaleY: s * 1.15,
+          scaleZ: s,
+          rotX: 0,
+          rotY: rng() * Math.PI * 2,
+          rotZ: 0,
+          tint: rng(),
+        })
+      }
+    }
 
     // 1. 320 Pine Trees (preferring hills & mid-valley)
     let tries = 0
@@ -335,34 +346,7 @@ export function NatureInstances() {
       })
     }
 
-    // 3. 380 Grass / Fern tufts
-    tries = 0
-    while (grasses.length < GRASS_COUNT && tries < 8000) {
-      tries++
-      const x = (rng() * 2 - 1) * bound
-      const z = (rng() * 2 - 1) * bound
-      if (isInsideClearing(x, z, 0.5)) continue
-      const y = getTerrainHeight(x, z, seed)
-      if (y < 1.65 || y > 18.5) continue
-      const slope = getTerrainSlope(x, z, seed)
-      if (slope > 0.68) continue
-
-      const s = 0.65 + rng() * 0.78
-      grasses.push({
-        x,
-        y: y - 0.04,
-        z,
-        scaleX: s,
-        scaleY: s * (0.85 + rng() * 0.4),
-        scaleZ: s,
-        rotX: 0,
-        rotY: rng() * Math.PI * 2,
-        rotZ: 0,
-        tint: rng(),
-      })
-    }
-
-    // 4. 220 Berry Bushes
+    // 3. 220 Berry Bushes (dense 3D grass blades handled separately in RealisticGrass)
     tries = 0
     while (bushes.length < BUSH_COUNT && tries < 6000) {
       tries++
@@ -420,7 +404,7 @@ export function NatureInstances() {
       })
     }
 
-    return { pines, birches, grasses, bushes, berries, rocks }
+    return { pines, birches, bushes, berries, rocks }
   }, [seed])
 
   const assets = useMemo(() => {
@@ -432,7 +416,6 @@ export function NatureInstances() {
     birchTrunkGeo.translate(0, 2.4, 0)
     const birchCrownGeo = createBirchCrownGeometry()
 
-    const grassGeo = createCrossedTuftGeometry()
     const bushGeo = new THREE.IcosahedronGeometry(0.68, 1)
     bushGeo.translate(0, 0.38, 0)
     const berryGeo = new THREE.SphereGeometry(1, 6, 5)
@@ -520,33 +503,6 @@ export function NatureInstances() {
         )
     }
 
-    const grassMat = new THREE.MeshStandardMaterial({
-      map: textures.grassBlade,
-      alphaTest: 0.5,
-      side: THREE.DoubleSide,
-      roughness: 0.9,
-    })
-
-    grassMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uWindTime = windTime.current
-      shader.uniforms.uWindStrength = windStrength.current
-      shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', `#include <common>\nuniform float uWindTime;\nuniform float uWindStrength;`)
-        .replace(
-          '#include <begin_vertex>',
-          /* glsl */ `
-          #include <begin_vertex>
-          float phase = 0.0;
-          #ifdef USE_INSTANCING
-            phase = instanceMatrix[3][0] * 0.24 + instanceMatrix[3][2] * 0.19;
-          #endif
-          float tip = clamp(position.y / 0.72, 0.0, 1.0);
-          transformed.x += sin(uWindTime * 1.7 + phase) * 0.13 * tip * uWindStrength;
-          transformed.z += cos(uWindTime * 1.3 + phase) * 0.08 * tip * uWindStrength;
-          `
-        )
-    }
-
     const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.94 })
     const berryMat = new THREE.MeshStandardMaterial({ color: '#9c363e', roughness: 0.52 })
 
@@ -562,7 +518,6 @@ export function NatureInstances() {
       pineCanopyGeo,
       birchTrunkGeo,
       birchCrownGeo,
-      grassGeo,
       bushGeo,
       berryGeo,
       rockGeo,
@@ -570,7 +525,6 @@ export function NatureInstances() {
       birchBarkMat,
       pineCanopyMat,
       birchCrownMat,
-      grassMat,
       bushMat,
       berryMat,
       rockMat,
@@ -635,10 +589,6 @@ export function NatureInstances() {
         0,
         (e.tint - 0.5) * 0.1
       )
-    })
-
-    apply(grassRef.current, data.grasses, (e, c) => {
-      c.set('#8c9b64').offsetHSL((e.tint - 0.5) * 0.06, -0.05, (e.tint - 0.5) * 0.14)
     })
 
     apply(bushRef.current, data.bushes, (e, c) => {
@@ -741,13 +691,6 @@ export function NatureInstances() {
           />
         </>
       )}
-
-      {/* 380 Grass / Fern Tufts */}
-      <instancedMesh
-        ref={grassRef}
-        args={[assets.grassGeo, assets.grassMat, GRASS_COUNT]}
-        receiveShadow
-      />
 
       {/* 220 Berry Bushes + Berry Clusters */}
       <instancedMesh

@@ -291,7 +291,7 @@ function VillagerShack({ mats, large = false }: { mats: BaseMats; large?: boolea
           <boxGeometry args={[4.88, 0.16, 3.88]} />
         </mesh>
       ))}
-      {/* Vertical corner & mid posts */}
+      {/* Vertical corner & mid posts + diagonal half-timber braces */}
       {[-2.35, 0, 2.35].map((x) =>
         [-1.85, 1.85].map((z) => (
           <mesh key={`${x}-${z}`} position={[x, 1.8, z]} material={mats.darkWood} castShadow>
@@ -299,6 +299,16 @@ function VillagerShack({ mats, large = false }: { mats: BaseMats; large?: boolea
           </mesh>
         ))
       )}
+      {[-1.18, 1.18].map((x, idx) => (
+        <group key={`brace-${idx}`}>
+          <mesh position={[x, 2.34, 1.88]} rotation={[0, 0, idx === 0 ? 0.62 : -0.62]} material={mats.darkWood} castShadow>
+            <boxGeometry args={[0.14, 1.35, 0.14]} />
+          </mesh>
+          <mesh position={[x, 2.34, -1.88]} rotation={[0, 0, idx === 0 ? 0.62 : -0.62]} material={mats.darkWood} castShadow>
+            <boxGeometry args={[0.14, 1.35, 0.14]} />
+          </mesh>
+        </group>
+      ))}
       <PitchedRoof width={4.9} depth={3.9} height={2.28} overhang={0.68} y={2.92} mats={mats} />
       {/* Stone chimney + drifting smoke */}
       <mesh position={[-1.35, 3.1, -0.95]} material={mats.stone} castShadow>
@@ -335,11 +345,11 @@ function VillagerShack({ mats, large = false }: { mats: BaseMats; large?: boolea
 function StoneWell({ mats }: { mats: BaseMats }) {
   return (
     <group>
-      <mesh position={[0, 0.06, 0]} material={mats.stone} receiveShadow>
-        <cylinderGeometry args={[2.05, 2.2, 0.2, 18]} />
+      <mesh position={[0, 0.05, 0]} material={mats.stone} receiveShadow>
+        <cylinderGeometry args={[1.28, 1.38, 0.14, 16]} />
       </mesh>
       <mesh position={[0, 0.58, 0]} material={mats.stone} castShadow receiveShadow>
-        <cylinderGeometry args={[1.15, 1.2, 1.05, 16]} />
+        <cylinderGeometry args={[1.05, 1.12, 1.05, 16]} />
       </mesh>
       <mesh position={[0, 1.11, 0]} rotation={[-Math.PI / 2, 0, 0]} material={mats.waterDark}>
         <circleGeometry args={[0.88, 16]} />

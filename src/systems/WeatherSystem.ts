@@ -499,8 +499,8 @@ export function createInitialWeatherState(season: Season, timeOfDay: number): We
     seed = (seed * 1664525 + 1013904223) >>> 0
     return seed / 4294967296
   }
-  const initialWeather: WeatherType = season === 'Winter' ? 'Snowfall' : 'Light Rain'
-  const initialHumidity = season === 'Winter' ? 68 : 76
+  const initialWeather: WeatherType = season === 'Winter' ? 'Snowfall' : 'Partly Cloudy'
+  const initialHumidity = season === 'Winter' ? 68 : 58
   const forecast: ForecastSlot[] = []
   let prev: WeatherType = initialWeather
   let estHum = initialHumidity
@@ -519,14 +519,14 @@ export function createInitialWeatherState(season: Season, timeOfDay: number): We
     weather: initialWeather,
     prevWeather: initialWeather,
     weatherBlend: 1,
-    weatherRemainingHours: 2.4,
-    weatherDurationHours: 2.4,
+    weatherRemainingHours: 2.6,
+    weatherDurationHours: 2.6,
     temperatureC: Math.round(computeTargetTemperature(season, timeOfDay, initialWeather) * 10) / 10,
     humidity: initialHumidity,
-    soilMoisture: 66,
+    soilMoisture: 58,
     snowDepth: season === 'Winter' ? 0.85 : 0,
-    windSpeedKmh: 18,
-    targetWindSpeedKmh: 18,
+    windSpeedKmh: 12,
+    targetWindSpeedKmh: 12,
     windDirDeg: 235,
     targetWindDirDeg: 235,
     lightningFlash: 0,

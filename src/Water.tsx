@@ -44,12 +44,14 @@ export function RealisticWater() {
       textureHeight: 512,
       waterNormals,
       sunDirection: new THREE.Vector3(0.55, 0.72, 0.42).normalize(),
-      sunColor: 0xffe4b8,
-      waterColor: 0x1e3f48,
-      distortionScale: 2.2,
+      sunColor: 0xffe6b8,
+      waterColor: 0x106a7c,
+      distortionScale: 3.0,
       fog: true,
-      alpha: 0.92,
+      alpha: 0.96,
     })
+    const mat = water.material as THREE.ShaderMaterial
+    if (mat.uniforms.size) mat.uniforms.size.value = 3.5
     water.rotation.x = -Math.PI / 2
     water.position.y = WATER_LEVEL
     water.receiveShadow = true
@@ -79,7 +81,7 @@ export function RealisticWater() {
         .normalize()
     }
     if (mat.uniforms.waterColor) {
-      mat.uniforms.waterColor.value.set(season === 'Winter' ? '#2c4654' : '#1d3f4a')
+      mat.uniforms.waterColor.value.set(season === 'Winter' ? '#2c5a6c' : '#106a7c')
     }
     void scene
   })

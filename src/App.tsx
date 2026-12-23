@@ -13,10 +13,13 @@ import {
   IslandTerrain,
   WATER_LEVEL,
   getTerrainHeight,
+  getWalkSurfaceHeight,
 } from './Terrain'
 import { RealisticWater } from './Water'
 import { NatureInstances } from './NatureInstances'
+import { RealisticGrass } from './RealisticGrass'
 import { StartingBase } from './StartingBase'
+import { VillageLandmarks } from './VillageLandmarks'
 import { CharacterAnimState, RealisticSoldierVisual, Villagers } from './Villagers'
 import { Wildlife } from './Wildlife'
 import { Lighting } from './Lighting'
@@ -55,16 +58,16 @@ function RTSCamera() {
   useEffect(() => {
     if (cameraMode !== 'rts') return
     if (!initialized.current) {
-      camera.position.set(28, 28, 72)
+      camera.position.set(0, 50, 82)
       if (controlsRef.current) {
-        controlsRef.current.target.set(CLEARING_CENTER_X, CLEARING_HEIGHT + 0.5, CLEARING_CENTER_Z)
+        controlsRef.current.target.set(CLEARING_CENTER_X, CLEARING_HEIGHT + 0.4, CLEARING_CENTER_Z + 6.5)
         controlsRef.current.update()
       }
       initialized.current = true
     } else if (controlsRef.current) {
       const [tx, ty, tz] = cameraTarget
       controlsRef.current.target.set(tx, Math.max(ty, 1.0), tz)
-      camera.position.set(tx + 22, ty + 24, tz + 34)
+      camera.position.set(tx + 18, ty + 28, tz + 36)
       controlsRef.current.update()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,19 +170,28 @@ function FirstPersonCamera() {
   const camPitch = useRef(-0.18)
   const charYaw = useRef(Math.PI)
   const dragging = useRef(false)
-  const pos = useRef(new THREE.Vector3(0, 3.2, 34))
+  const pos = useRef(new THREE.Vector3(0, 3.2, 76))
   const bob = useRef(0)
+  const justEnteredFp = useRef(false)
 
   useEffect(() => {
     if (cameraMode !== 'fp') return
-    const [tx, , tz] = cameraTarget
-    const [cx, cz] = navigationGrid.nearestWalkable(tx, tz + 3, 8)
-    const [sx, sz] = navigationGrid.cellToWorld(cx, cz)
-    const sy = Math.max(getTerrainHeight(sx, sz, seed), WATER_LEVEL + 0.3)
-    pos.current.set(sx, sy, sz)
+    const possessed = useStore.getState().possessedVillagerId
+    if (possessed) {
+      const [tx, , tz] = cameraTarget
+      const [cx, cz] = navigationGrid.nearestWalkable(tx, tz + 2, 8)
+      const [sx, sz] = navigationGrid.cellToWorld(cx, cz)
+      const sy = Math.max(getWalkSurfaceHeight(sx, sz, seed), WATER_LEVEL + 0.3)
+      pos.current.set(sx, sy, sz)
+    } else {
+      // Spawn on the sunlit southern forest road looking North toward the lodge, well & gatehouse (Screenshot 2)
+      const sy = Math.max(getWalkSurfaceHeight(0, 76, seed), WATER_LEVEL + 0.3)
+      pos.current.set(0, sy, 76)
+    }
     camYaw.current = 0
-    camPitch.current = firstPerson ? -0.04 : -0.2
+    camPitch.current = firstPerson ? -0.02 : -0.06
     charYaw.current = Math.PI
+    justEnteredFp.current = true
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cameraMode])
 
@@ -244,18 +256,18 @@ function FirstPersonCamera() {
       const nx = clamp(pos.current.x + vx * speed, -HALF_TERRAIN + 8, HALF_TERRAIN - 8)
       const nz = clamp(pos.current.z + vz * speed, -HALF_TERRAIN + 8, HALF_TERRAIN - 8)
       const canStep =
-        getTerrainHeight(nx, nz, seed) > WATER_LEVEL + 0.14 &&
+        getWalkSurfaceHeight(nx, nz, seed) > WATER_LEVEL + 0.14 &&
         navigationGrid.isWalkableWorld(nx, nz)
       if (canStep) {
         pos.current.x = nx
         pos.current.z = nz
       } else if (
-        getTerrainHeight(nx, pos.current.z, seed) > WATER_LEVEL + 0.14 &&
+        getWalkSurfaceHeight(nx, pos.current.z, seed) > WATER_LEVEL + 0.14 &&
         navigationGrid.isWalkableWorld(nx, pos.current.z)
       ) {
         pos.current.x = nx
       } else if (
-        getTerrainHeight(pos.current.x, nz, seed) > WATER_LEVEL + 0.14 &&
+        getWalkSurfaceHeight(pos.current.x, nz, seed) > WATER_LEVEL + 0.14 &&
         navigationGrid.isWalkableWorld(pos.current.x, nz)
       ) {
         pos.current.z = nz
@@ -269,7 +281,7 @@ function FirstPersonCamera() {
       bob.current += dt * (sprinting ? 13 : 8.5)
     }
 
-    const groundY = Math.max(getTerrainHeight(pos.current.x, pos.current.z, seed), WATER_LEVEL)
+    const groundY = Math.max(getWalkSurfaceHeight(pos.current.x, pos.current.z, seed), WATER_LEVEL)
     pos.current.y = THREE.MathUtils.lerp(pos.current.y, groundY, Math.min(1, dt * 14))
 
     if (charGroupRef.current) {
@@ -278,24 +290,31 @@ function FirstPersonCamera() {
     }
 
     if (firstPerson || !hasSoldier) {
-      const eyeY = pos.current.y + 1.66 + (moving ? Math.sin(bob.current) * 0.045 : 0)
+      const eyeY = pos.current.y + 1.68 + (moving ? Math.sin(bob.current) * 0.045 : 0)
       camera.position.set(pos.current.x, eyeY, pos.current.z)
       camera.quaternion.setFromEuler(new THREE.Euler(camPitch.current, camYaw.current, 0, 'YXZ'))
+      justEnteredFp.current = false
     } else {
-      const dist = 3.5
+      const dist = 3.2
       const horiz = Math.cos(camPitch.current) * dist
       const vert = -Math.sin(camPitch.current) * dist
-      const rightX = Math.cos(camYaw.current) * 0.52
-      const rightZ = -Math.sin(camYaw.current) * 0.52
+      const rightX = Math.cos(camYaw.current) * 0.48
+      const rightZ = -Math.sin(camYaw.current) * 0.48
       const camX = pos.current.x + Math.sin(camYaw.current) * horiz + rightX
       const camZ = pos.current.z + Math.cos(camYaw.current) * horiz + rightZ
-      const camFloor = Math.max(getTerrainHeight(camX, camZ, seed), WATER_LEVEL) + 0.55
-      const camY = Math.max(camFloor, pos.current.y + 1.62 + vert)
-      camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, dt * 14))
+      const camFloor = Math.max(getWalkSurfaceHeight(camX, camZ, seed), WATER_LEVEL) + 0.55
+      const camY = Math.max(camFloor, pos.current.y + 1.65 + vert * 0.5)
+      if (justEnteredFp.current) {
+        camera.position.set(camX, camY, camZ)
+        justEnteredFp.current = false
+      } else {
+        camera.position.lerp(new THREE.Vector3(camX, camY, camZ), Math.min(1, dt * 16))
+      }
+      const lookFwd = 6.0
       camera.lookAt(
-        pos.current.x + rightX * 0.65,
-        pos.current.y + 1.42,
-        pos.current.z + rightZ * 0.65
+        pos.current.x - Math.sin(camYaw.current) * lookFwd + rightX * 0.35,
+        pos.current.y + 1.5 + Math.sin(camPitch.current) * lookFwd * 0.35,
+        pos.current.z - Math.cos(camYaw.current) * lookFwd + rightZ * 0.35
       )
     }
 
@@ -400,7 +419,7 @@ export function App() {
         <Canvas
           shadows
           dpr={dprRange}
-          camera={{ fov: 46, near: 0.25, far: 520, position: [28, 28, 72] }}
+          camera={{ fov: 46, near: 0.25, far: 520, position: [0, 50, 82] }}
           gl={{
             antialias: graphicsQuality !== 'low',
             powerPreference: 'high-performance',
@@ -417,6 +436,8 @@ export function App() {
             <IslandTerrain />
             <RealisticWater />
             <NatureInstances />
+            <RealisticGrass />
+            <VillageLandmarks />
             <StartingBase />
             <Villagers />
             <Wildlife />

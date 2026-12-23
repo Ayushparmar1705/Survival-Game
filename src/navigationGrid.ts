@@ -175,7 +175,7 @@ class NavigationGrid {
         height: fp.height,
         rotation: b.rotation,
       })
-      if (!fp.walkable) {
+        if (!fp.walkable) {
         const ex = fp.halfW + BUILDING_BUFFER
         const ez = fp.halfD + BUILDING_BUFFER
         const boundR = Math.hypot(ex, ez)
@@ -200,6 +200,30 @@ class NavigationGrid {
               this.walkable[idx] = 0
               this.reason[idx] = 2
             }
+          }
+        }
+      }
+    }
+
+    // 4. Mark central statue plinth & covered gatehouse stone piers unwalkable
+    const staticObstacles: Array<[number, number, number]> = [
+      [0, 24, 2.5], // Central statue monument
+      [-3.2, 57.5, 1.2], // South gatehouse west pier
+      [3.2, 57.5, 1.2], // South gatehouse east pier
+    ]
+    for (const [ox, oz, rad] of staticObstacles) {
+      const minX = Math.max(0, Math.floor(ox - rad + this.half))
+      const maxX = Math.min(this.size - 1, Math.floor(ox + rad + this.half))
+      const minZ = Math.max(0, Math.floor(oz - rad + this.half))
+      const maxZ = Math.min(this.size - 1, Math.floor(oz + rad + this.half))
+      for (let cz = minZ; cz <= maxZ; cz++) {
+        const wz = cz - this.half + 0.5
+        for (let cx = minX; cx <= maxX; cx++) {
+          const wx = cx - this.half + 0.5
+          if (Math.hypot(wx - ox, wz - oz) <= rad) {
+            const idx = cz * this.size + cx
+            this.walkable[idx] = 0
+            this.reason[idx] = 2
           }
         }
       }

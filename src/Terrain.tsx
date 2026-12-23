@@ -12,11 +12,45 @@ export const HALF_TERRAIN = TERRAIN_SIZE / 2
 export const TERRAIN_SEGMENTS = 256 // Smooth 256x256 heightmap with zero visible triangle facets
 export const WATER_LEVEL = 0
 
-// Guaranteed 40m x 40m flat clearing near the southern coast for the starting base
+// Guaranteed flat citadel plateau & southern forest road terrace matching the medieval village layout
 export const CLEARING_CENTER_X = 0
-export const CLEARING_CENTER_Z = 30
-export const CLEARING_HALF_SIZE = 20 // 40m x 40m
+export const CLEARING_CENTER_Z = 24
+export const CLEARING_HALF_SIZE = 16 // 32m x 32m citadel plateau
 export const CLEARING_HEIGHT = 3.2
+
+export interface BridgeSpan {
+  id: string
+  x: number
+  z: number
+  halfW: number
+  halfD: number
+  rotY: number
+  deckY: number
+}
+
+export const VILLAGE_BRIDGES: BridgeSpan[] = [
+  { id: 'bridge-south', x: 0, z: 45, halfW: 3.1, halfD: 6.8, rotY: 0, deckY: 3.32 },
+  { id: 'bridge-west', x: -25.5, z: 24, halfW: 6.5, halfD: 2.3, rotY: 0, deckY: 3.32 },
+  { id: 'bridge-east', x: 25.5, z: 24, halfW: 6.5, halfD: 2.3, rotY: 0, deckY: 3.32 },
+  { id: 'bridge-sw', x: -21, z: 40, halfW: 6.2, halfD: 2.1, rotY: -0.58, deckY: 3.32 },
+]
+
+export function getBridgeDeckHeightAt(x: number, z: number): number | null {
+  for (const br of VILLAGE_BRIDGES) {
+    const cosR = Math.cos(-br.rotY)
+    const sinR = Math.sin(-br.rotY)
+    const dx = x - br.x
+    const dz = z - br.z
+    const lx = dx * cosR - dz * sinR
+    const lz = dx * sinR + dz * cosR
+    if (Math.abs(lx) <= br.halfW && Math.abs(lz) <= br.halfD) {
+      const spanAxis = br.halfD > br.halfW ? lz / br.halfD : lx / br.halfW
+      const arch = (1 - spanAxis * spanAxis) * 0.45
+      return br.deckY + arch
+    }
+  }
+  return null
+}
 
 // Mutable height/road override grids so terraforming & road paving persist live!
 const STRIDE = TERRAIN_SEGMENTS + 1
@@ -24,59 +58,141 @@ const heightDelta = new Float32Array(STRIDE * STRIDE)
 const roadPaint = new Float32Array(STRIDE * STRIDE)
 let lastSeed = -1
 
+function paintSegmentRoad(x1: number, z1: number, x2: number, z2: number, halfWidth: number) {
+  const cell = TERRAIN_SIZE / TERRAIN_SEGMENTS
+  const minX = Math.max(0, Math.floor((Math.min(x1, x2) - halfWidth + HALF_TERRAIN) / cell))
+  const maxX = Math.min(TERRAIN_SEGMENTS, Math.ceil((Math.max(x1, x2) + halfWidth + HALF_TERRAIN) / cell))
+  const minZ = Math.max(0, Math.floor((Math.min(z1, z2) - halfWidth + HALF_TERRAIN) / cell))
+  const maxZ = Math.min(TERRAIN_SEGMENTS, Math.ceil((Math.max(z1, z2) + halfWidth + HALF_TERRAIN) / cell))
+  const dx = x2 - x1
+  const dz = z2 - z1
+  const lenSq = dx * dx + dz * dz || 1
+
+  for (let iz = minZ; iz <= maxZ; iz++) {
+    const z = iz * cell - HALF_TERRAIN
+    for (let ix = minIxClamp(minX); ix <= maxX; ix++) {
+      const x = ix * cell - HALF_TERRAIN
+      const t = clamp(((x - x1) * dx + (z - z1) * dz) / lenSq, 0, 1)
+      const px = x1 + dx * t
+      const pz = z1 + dz * t
+      const d = Math.hypot(x - px, z - pz)
+      if (d < halfWidth) {
+        const idx = iz * STRIDE + ix
+        const f = 1 - smoothstep(halfWidth * 0.45, halfWidth, d)
+        roadPaint[idx] = Math.max(roadPaint[idx], f * 0.92)
+      }
+    }
+  }
+}
+
+function minIxClamp(v: number): number {
+  return Math.max(0, v)
+}
+
 function ensureBuffers(seed: number) {
   if (lastSeed !== seed) {
     heightDelta.fill(0)
     roadPaint.fill(0)
+    // Pre-paint medieval dirt roads matching the village layout & forest road
+    paintSegmentRoad(0, 8, 0, 88, 2.55) // North Hall -> Plaza -> South Bridge -> Gatehouse -> Forest Road
+    paintSegmentRoad(-38, 24, 38, 24, 2.15) // West Bridge -> Plaza -> East Bridge
+    paintSegmentRoad(-18, 52.5, 18, 52.5, 1.95) // Southern farm & cottage lane
+    paintSegmentRoad(-27, 44, -12, 33, 1.85) // SW Bridge road
+    paintSegmentRoad(-36, 12, -13, 19, 1.8) // NW Watermill road
+    paintSegmentRoad(10, 32, 18.5, 38, 1.65) // SE Cove pier road
+    // Circular ring road wrapping the central cobblestone plaza
+    const ringSteps = 28
+    for (let s = 0; s < ringSteps; s++) {
+      const a1 = (s / ringSteps) * Math.PI * 2
+      const a2 = ((s + 1) / ringSteps) * Math.PI * 2
+      paintSegmentRoad(
+        Math.cos(a1) * 12.6,
+        24 + Math.sin(a1) * 12.6,
+        Math.cos(a2) * 12.6,
+        24 + Math.sin(a2) * 12.6,
+        1.75
+      )
+    }
     lastSeed = seed
   }
 }
 
 export function isInsideClearing(x: number, z: number, margin = 0): boolean {
-  return (
+  const inCitadel =
     Math.abs(x - CLEARING_CENTER_X) <= CLEARING_HALF_SIZE + margin &&
     Math.abs(z - CLEARING_CENTER_Z) <= CLEARING_HALF_SIZE + margin
-  )
+  const inSouthTerrace =
+    Math.abs(x) <= 20 + margin && z >= 51 - margin && z <= 68 + margin
+  // Keep a clear 6.5m sunlit forest road corridor down to z = 88 (Screenshot 2)
+  const inSouthRoad = Math.abs(x) <= 4.8 + margin && z >= 66 && z <= 88
+  return inCitadel || inSouthTerrace || inSouthRoad
 }
 
 function getBaseHeight(x: number, z: number, seed = 2026): number {
   const nx = x / HALF_TERRAIN
   const nz = z / HALF_TERRAIN
 
-  const warp = fbm2D(nx * 2.2, nz * 2.2, 3, 2.0, 0.5, seed + 19) * 0.16
-  const radial = Math.hypot(nx * 1.04, nz * 1.02) + warp
-  const islandMask = 1 - smoothstep(0.68, 0.99, radial)
-
-  const coveDx = x / 28
-  const coveDz = (z - 64) / 16
-  const coveDist = Math.hypot(coveDx, coveDz)
-  const coveDip = (1 - smoothstep(0.3, 1.0, coveDist)) * 1.8
+  const warp = fbm2D(nx * 2.2, nz * 2.2, 3, 2.0, 0.5, seed + 19) * 0.14
+  const radial = Math.hypot(nx * 0.96, nz * 0.96) + warp
+  const islandMask = 1 - smoothstep(0.78, 1.02, radial)
 
   const valleyNoise = fbm2D(x * 0.018, z * 0.018, 4, 2.02, 0.5, seed + 71)
-  const detailNoise = fbm2D(x * 0.06, z * 0.06, 3, 2.0, 0.45, seed + 131) * 0.85
+  const detailNoise = fbm2D(x * 0.06, z * 0.06, 3, 2.0, 0.45, seed + 131) * 0.72
 
-  const hillMask = smoothstep(26, -34, z) * 0.82 + smoothstep(22, 68, Math.abs(x)) * 0.52
+  const hillMask = smoothstep(14, -46, z) * 0.85 + smoothstep(32, 74, Math.abs(x)) * 0.55
   const ridge = ridgedNoise2D(x * 0.022, z * 0.022, 4, seed + 257)
   const peakMask =
-    (1 - smoothstep(10, 56, Math.hypot(x + 14, z + 38))) * 0.95 +
-    (1 - smoothstep(8, 44, Math.hypot(x - 32, z + 42))) * 0.72
+    (1 - smoothstep(10, 56, Math.hypot(x + 18, z + 42))) * 0.9 +
+    (1 - smoothstep(8, 44, Math.hypot(x - 30, z + 44))) * 0.72
 
-  let h = 2.6 + (valleyNoise * 0.5 + 0.5) * 4.4 + detailNoise
-  h += clamp(hillMask, 0, 1) * (6.2 + (valleyNoise * 0.5 + 0.5) * 9.8)
-  h += clamp(peakMask, 0, 1) * (ridge * 19.5 + 5.5)
+  let h = 3.2 + (valleyNoise * 0.5 + 0.5) * 3.2 + detailNoise
+  h += clamp(hillMask, 0, 1) * (5.6 + (valleyNoise * 0.5 + 0.5) * 8.6)
+  h += clamp(peakMask, 0, 1) * (ridge * 16.5 + 4.5)
 
-  const beachSlope = smoothstep(42, 68, z)
-  h = h * (1 - beachSlope * 0.82) + (1.25 - coveDip) * (beachSlope * 0.82)
+  // Flat central citadel plateau (0, 24)
+  const cdx = Math.max(0, Math.abs(x - CLEARING_CENTER_X) - CLEARING_HALF_SIZE)
+  const cdz = Math.max(0, Math.abs(z - CLEARING_CENTER_Z) - CLEARING_HALF_SIZE)
+  const citadelBlend = 1 - smoothstep(0, 7.5, Math.hypot(cdx, cdz))
+  if (citadelBlend > 0) {
+    h = h * (1 - citadelBlend) + CLEARING_HEIGHT * citadelBlend
+  }
+
+  // Flat southern farm & forest-road terrace (z = 52..88)
+  const sdx = Math.max(0, Math.abs(x) - 18)
+  const sdz = z < 52 ? 52 - z : z > 84 ? z - 84 : 0
+  const southBlend = 1 - smoothstep(0, 8.0, Math.hypot(sdx, sdz))
+  if (southBlend > 0) {
+    h = h * (1 - southBlend) + CLEARING_HEIGHT * southBlend
+  }
+
+  // Western riverside terrace for watermill / watchtower (-36, 24)
+  const wdx = Math.max(0, Math.abs(x + 36) - 6.5)
+  const wdz = Math.max(0, Math.abs(z - 24) - 14)
+  const westBlend = 1 - smoothstep(0, 5.5, Math.hypot(wdx, wdz))
+  if (westBlend > 0) {
+    h = h * (1 - westBlend) + 3.4 * westBlend
+  }
+
+  // Eastern cove bank (34, 24)
+  const edx = Math.max(0, Math.abs(x - 35) - 6.5)
+  const edz = Math.max(0, Math.abs(z - 24) - 14)
+  const eastBlend = 1 - smoothstep(0, 5.5, Math.hypot(edx, edz))
+  if (eastBlend > 0) {
+    h = h * (1 - eastBlend) + 3.4 * eastBlend
+  }
+
+  // Carve curved horseshoe turquoise river moat wrapping West, South, and East of the citadel
+  const moatRadius = Math.hypot(x * 0.96, (z - 20) * 1.0)
+  const isMoatArc = z > 10 && z < 56
+  const moatChannel = isMoatArc ? 1 - smoothstep(2.8, 7.2, Math.abs(moatRadius - 25.2)) : 0
+  // Also carve eastern cove & western rapids channel flowing outward
+  const westRapids = 1 - smoothstep(2.5, 6.8, Math.hypot((x + 36) * 0.65, z - 8))
+  const southEastCove = 1 - smoothstep(3.0, 8.5, Math.hypot((x - 24) * 0.75, z - 44))
+  const riverCut = clamp(Math.max(moatChannel, westRapids * 0.85, southEastCove * 0.92), 0, 1)
 
   h = h * islandMask + -3.8 * (1 - islandMask)
-
-  // Guaranteed 40m x 40m flat clearing at y = CLEARING_HEIGHT (3.2m)
-  const dx = Math.max(0, Math.abs(x - CLEARING_CENTER_X) - CLEARING_HALF_SIZE)
-  const dz = Math.max(0, Math.abs(z - CLEARING_CENTER_Z) - CLEARING_HALF_SIZE)
-  const distOutside = Math.hypot(dx, dz)
-  const clearingBlend = 1 - smoothstep(0, 11.5, distOutside)
-  if (clearingBlend > 0) {
-    h = h * (1 - clearingBlend) + CLEARING_HEIGHT * clearingBlend
+  if (riverCut > 0) {
+    h = h * (1 - riverCut) + -2.1 * riverCut
   }
 
   return h
@@ -89,6 +205,12 @@ export function getTerrainHeight(x: number, z: number, seed = 2026): number {
   const ix = Math.round(gx)
   const iz = Math.round(gz)
   return getBaseHeight(x, z, seed) + heightDelta[iz * STRIDE + ix]
+}
+
+export function getWalkSurfaceHeight(x: number, z: number, seed = 2026): number {
+  const th = getTerrainHeight(x, z, seed)
+  const bh = getBridgeDeckHeightAt(x, z)
+  return bh !== null ? Math.max(th, bh) : th
 }
 
 export function getTerrainSlope(x: number, z: number, seed = 2026): number {
@@ -177,11 +299,11 @@ export function IslandTerrain() {
   const brushRingRef = useRef<THREE.Mesh>(null)
   const lastStampRef = useRef(0)
 
-  // Bind height & road samplers into the 1m x 1m navigation grid
+    // Bind height & road samplers into the 1m x 1m navigation grid
   useEffect(() => {
     navigationGrid.bindTerrain(
-      (x, z) => getTerrainHeight(x, z, seed),
-      (x, z) => isRoadAt(x, z, seed)
+      (x, z) => getWalkSurfaceHeight(x, z, seed),
+      (x, z) => isRoadAt(x, z, seed) || getBridgeDeckHeightAt(x, z) !== null
     )
     navigationGrid.rebuild(useStore.getState().buildings)
   }, [seed])
@@ -196,6 +318,7 @@ export function IslandTerrain() {
     geo.rotateX(-Math.PI / 2)
     const count = geo.attributes.position.count
     geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(count * 3), 3))
+    geo.setAttribute('aRoad', new THREE.BufferAttribute(new Float32Array(count), 1))
     return geo
   }, [])
 
@@ -204,6 +327,7 @@ export function IslandTerrain() {
     ensureBuffers(seed)
     const pos = geometry.attributes.position as THREE.BufferAttribute
     const col = geometry.attributes.color as THREE.BufferAttribute
+    const roadAttr = geometry.attributes.aRoad as THREE.BufferAttribute
     const count = pos.count
 
     for (let iz = 0; iz <= TERRAIN_SEGMENTS; iz++) {
@@ -227,7 +351,7 @@ export function IslandTerrain() {
     const colAlpineScree = new THREE.Color('#6f6f68')
     const colGranitePeak = new THREE.Color('#838582')
     const colCliffRock = new THREE.Color('#666662')
-    const colRoad = new THREE.Color('#9a7d5c')
+    const colRoad = new THREE.Color('#d8cab6')
     const colSnow = new THREE.Color('#d9e0e6')
     const tmp = new THREE.Color()
 
@@ -260,9 +384,9 @@ export function IslandTerrain() {
       // Slope-based granite cliff rock
       tmp.lerp(colCliffRock, smoothstep(0.11, 0.27, slope) * 0.92)
 
-      // Player-paved dirt roads
+      // Player-paved & village dirt roads
       if (roadPaint[i] > 0.02) {
-        tmp.lerp(colRoad, roadPaint[i] * 0.9)
+        tmp.lerp(colRoad, roadPaint[i] * 0.92)
       }
 
       // Winter snow dusting on flat/gentle surfaces above sea level
@@ -272,9 +396,11 @@ export function IslandTerrain() {
       }
 
       col.setXYZ(i, tmp.r, tmp.g, tmp.b)
+      roadAttr.setX(i, roadPaint[i])
     }
 
     col.needsUpdate = true
+    roadAttr.needsUpdate = true
     geometry.computeBoundingSphere()
   }, [geometry, seed, season, terrainVersion])
 
@@ -342,11 +468,11 @@ export function IslandTerrain() {
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNorm;`
+          `#include <common>\nattribute float aRoad;\nvarying vec3 vTerrainWorldPos;\nvarying vec3 vTerrainWorldNorm;\nvarying float vRoadMask;`
         )
         .replace(
           '#include <worldpos_vertex>',
-          `#include <worldpos_vertex>\nvTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTerrainWorldNorm = normalize(mat3(modelMatrix) * objectNormal);`
+          `#include <worldpos_vertex>\nvTerrainWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvTerrainWorldNorm = normalize(mat3(modelMatrix) * objectNormal);\nvRoadMask = aRoad;`
         )
 
       shader.fragmentShader = shader.fragmentShader
@@ -359,14 +485,15 @@ export function IslandTerrain() {
            uniform float uSnowAmount;
            uniform float uWetness;
            varying vec3 vTerrainWorldPos;
-           varying vec3 vTerrainWorldNorm;`
+           varying vec3 vTerrainWorldNorm;
+           varying float vRoadMask;`
         )
         .replace(
           '#include <map_fragment>',
           /* glsl */ `
           #include <map_fragment>
           vec2 tUv = vTerrainWorldPos.xz * 0.2;
-          vec3 dirtCol = texture2D(uDirtMap, tUv).rgb;
+          vec3 dirtCol = texture2D(uDirtMap, tUv * 1.15).rgb;
           vec3 rockCol = texture2D(uRockMap, vTerrainWorldPos.xz * 0.14).rgb;
           vec3 snowCol = texture2D(uSnowMap, tUv * 0.9).rgb;
 
@@ -378,6 +505,8 @@ export function IslandTerrain() {
           // Blend craggy rock on cliffs & alpine peaks, damp mud/sand near shoreline
           diffuseColor.rgb = mix(diffuseColor.rgb, dirtCol * 1.15, shoreMask * 0.55);
           diffuseColor.rgb = mix(diffuseColor.rgb, rockCol * 1.05, clamp(cliffMask + highRockMask * 0.85, 0.0, 1.0) * 0.85);
+          // Crisp dirt road texture overriding green grass
+          diffuseColor.rgb = mix(diffuseColor.rgb, dirtCol * vec3(1.16, 1.04, 0.90), clamp(vRoadMask * 1.15, 0.0, 0.96));
 
           // Seasonal & accumulation-driven snow coverage on flatter surfaces above water
           float snowMask = uSnowAmount * (1.0 - smoothstep(0.16, 0.36, slopeAmt)) * smoothstep(0.5, 1.8, vTerrainWorldPos.y);

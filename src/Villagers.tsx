@@ -8,6 +8,7 @@ import {
   CLEARING_CENTER_Z,
   WATER_LEVEL,
   getTerrainHeight,
+  getWalkSurfaceHeight,
 } from './Terrain'
 import { liveVillagerPoses, navigationGrid } from './navigationGrid'
 import { VillagerInfo, useStore } from './store'
@@ -520,7 +521,7 @@ function VillagerActor({
   }, [villager.x, villager.z])
 
   const agent = useRef<AgentMemory>({
-    pos: new THREE.Vector3(safeStart[0], getTerrainHeight(safeStart[0], safeStart[1], seed), safeStart[1]),
+    pos: new THREE.Vector3(safeStart[0], getWalkSurfaceHeight(safeStart[0], safeStart[1], seed), safeStart[1]),
     path: [],
     waitTimer: 0.5 + Math.random() * 1.4,
     stepPhase: Math.random() * 6.28,
@@ -748,7 +749,7 @@ function VillagerActor({
           const nz = a.pos.z + vz * step
 
           // Strict walkability guard — never step into a blocked building/tree/rock/water cell!
-          if (navigationGrid.isWalkableWorld(nx, nz) && getTerrainHeight(nx, nz, seed) > WATER_LEVEL + 0.16) {
+          if (navigationGrid.isWalkableWorld(nx, nz) && getWalkSurfaceHeight(nx, nz, seed) > WATER_LEVEL + 0.16) {
             a.pos.x = nx
             a.pos.z = nz
           } else {
@@ -768,8 +769,8 @@ function VillagerActor({
       }
     }
 
-    // Dynamic grounding every frame using getTerrainHeight(x, z, seed)
-    const groundY = getTerrainHeight(a.pos.x, a.pos.z, seed)
+    // Dynamic grounding every frame across terrain & arched river bridges
+    const groundY = getWalkSurfaceHeight(a.pos.x, a.pos.z, seed)
     a.pos.y = groundY
     groupRef.current.position.set(a.pos.x, groundY, a.pos.z)
     groupRef.current.scale.setScalar(heightScale)

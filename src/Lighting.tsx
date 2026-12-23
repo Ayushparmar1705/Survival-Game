@@ -328,8 +328,8 @@ export function Lighting() {
       .lerp(new THREE.Color(season === 'Winter' ? '#e8f0f8' : '#ffe8c2'), smoothstep(0.08, 0.55, elev))
 
     const sunIntensity =
-      (0.32 + dayWeight * (1.35 + smoothstep(0.05, 0.5, elev) * 1.45)) * (1 - overcast * 0.62) + flash * 3.8
-    const fogDensity = 0.0042 + overcast * 0.0036 + mix.fogBoost * 0.014
+      (0.36 + dayWeight * (1.45 + smoothstep(0.05, 0.5, elev) * 1.6)) * (1 - overcast * 0.62) + flash * 3.8
+    const fogDensity = 0.0024 + overcast * 0.0042 + mix.fogBoost * 0.014
 
     return {
       sunPos,
