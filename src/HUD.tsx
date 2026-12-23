@@ -56,7 +56,10 @@ import {
   Landmark,
   Pickaxe,
   ShieldAlert,
+  Volume2,
+  VolumeX,
 } from 'lucide-react'
+import { audioSystem } from './systems/AudioSystem'
 import { QAReport } from './qaValidator'
 import {
   BUILDING_DEFS,
@@ -297,6 +300,18 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
   const setGraphicsQuality = useStore((s) => s.setGraphicsQuality)
   const autoSaveEnabled = useStore((s) => s.autoSaveEnabled)
   const setAutoSaveEnabled = useStore((s) => s.setAutoSaveEnabled)
+  const edgeScrollEnabled = useStore((s) => s.edgeScrollEnabled)
+  const setEdgeScrollEnabled = useStore((s) => s.setEdgeScrollEnabled)
+  const cursorFocusZoom = useStore((s) => s.cursorFocusZoom)
+  const setCursorFocusZoom = useStore((s) => s.setCursorFocusZoom)
+  const cameraSpeedScale = useStore((s) => s.cameraSpeedScale)
+  const setCameraSpeedScale = useStore((s) => s.setCameraSpeedScale)
+  const zoomSensitivity = useStore((s) => s.zoomSensitivity)
+  const setZoomSensitivity = useStore((s) => s.setZoomSensitivity)
+  const soundMuted = useStore((s) => s.soundMuted)
+  const toggleSoundMuted = useStore((s) => s.toggleSoundMuted)
+  const soundVolume = useStore((s) => s.soundVolume)
+  const setSoundVolume = useStore((s) => s.setSoundVolume)
   const startNewGame = useStore((s) => s.startNewGame)
 
   const resources = useStore((s) => s.resources)
@@ -523,10 +538,21 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
             </button>
 
             <div style={{ display: 'flex', gap: 2 }}>
-              <button className={`hud-btn ${showMinimap ? 'active' : ''}`} style={{ padding: '4px 5px' }} onClick={toggleMinimap} title="Minimap">
+              <button
+                className={`hud-btn ${!soundMuted ? 'active' : ''}`}
+                style={{ padding: '4px 5px' }}
+                onClick={() => {
+                  toggleSoundMuted()
+                  audioSystem.playUiClick()
+                }}
+                title={soundMuted ? 'Unmute Ambient & SFX Audio' : 'Mute Audio'}
+              >
+                {soundMuted ? <VolumeX size={12} color="#b8846a" /> : <Volume2 size={12} color="#e8be6c" />}
+              </button>
+              <button className={`hud-btn ${showMinimap ? 'active' : ''}`} style={{ padding: '4px 5px' }} onClick={() => { audioSystem.playUiClick(); toggleMinimap() }} title="Minimap">
                 <MapIcon size={12} />
               </button>
-              <button className={`hud-btn ${cameraMode === 'fp' ? 'active' : ''}`} style={{ padding: '4px 6px' }} onClick={toggleCameraMode} title="Switch Bird's-Eye / 3rd-Person (C)">
+              <button className={`hud-btn ${cameraMode === 'fp' ? 'active' : ''}`} style={{ padding: '4px 6px' }} onClick={() => { audioSystem.playUiClick(); toggleCameraMode() }} title="Switch Bird's-Eye / 3rd-Person (C)">
                 {cameraMode === 'rts' ? <Eye size={12} /> : <Compass size={12} />}
               </button>
               <button className="hud-btn" style={{ padding: '4px 5px' }} onClick={toggleHudMinimized} title="Minimize Top HUD">
@@ -1072,10 +1098,86 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
             </div>
           </div>
 
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, marginBottom: 10, cursor: 'pointer' }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, marginBottom: 6, cursor: 'pointer' }}>
             <input type="checkbox" checked={autoSaveEnabled} onChange={(e) => setAutoSaveEnabled(e.target.checked)} />
             <span>Enable Automatic Saving</span>
           </label>
+
+          <div style={{ marginBottom: 8 }}>
+            <div style={{ fontSize: 10.5, color: '#b8a888', marginBottom: 3 }}>Camera Speed</div>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {[
+                { label: 'Slow', v: 0.7 },
+                { label: 'Normal', v: 1.0 },
+                { label: 'Fast', v: 1.4 },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  className={`hud-btn ${Math.abs(cameraSpeedScale - opt.v) < 0.05 ? 'active' : ''}`}
+                  style={{ flex: 1, padding: '4px 6px', fontSize: 10.5 }}
+                  onClick={() => setCameraSpeedScale(opt.v)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div style={{ marginBottom: 8 }}>
+            <div style={{ fontSize: 10.5, color: '#b8a888', marginBottom: 3 }}>Zoom Sensitivity</div>
+            <div style={{ display: 'flex', gap: 4 }}>
+              {[
+                { label: 'Low', v: 0.06 },
+                { label: 'Default', v: 0.1 },
+                { label: 'High', v: 0.16 },
+              ].map((opt) => (
+                <button
+                  key={opt.label}
+                  className={`hud-btn ${Math.abs(zoomSensitivity - opt.v) < 0.01 ? 'active' : ''}`}
+                  style={{ flex: 1, padding: '4px 6px', fontSize: 10.5 }}
+                  onClick={() => setZoomSensitivity(opt.v)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, marginBottom: 5, cursor: 'pointer' }}>
+            <input type="checkbox" checked={edgeScrollEnabled} onChange={(e) => setEdgeScrollEnabled(e.target.checked)} />
+            <span>Mouse Edge Scrolling</span>
+          </label>
+
+          <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 10.5, marginBottom: 8, cursor: 'pointer' }}>
+            <input type="checkbox" checked={cursorFocusZoom} onChange={(e) => setCursorFocusZoom(e.target.checked)} />
+            <span>Zoom Toward Cursor</span>
+          </label>
+
+          <div style={{ marginBottom: 10 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#b8a888', marginBottom: 3 }}>
+              <span>Master Audio Volume</span>
+              <span>{soundMuted ? 'Muted' : `${Math.round(soundVolume * 100)}%`}</span>
+            </div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className={`hud-btn ${!soundMuted ? 'active' : ''}`}
+                style={{ padding: '3px 6px' }}
+                onClick={toggleSoundMuted}
+                title={soundMuted ? 'Unmute' : 'Mute'}
+              >
+                {soundMuted ? <VolumeX size={12} /> : <Volume2 size={12} />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={soundVolume}
+                onChange={(e) => setSoundVolume(parseFloat(e.target.value))}
+                style={{ flex: 1, accentColor: '#e8be6c', cursor: 'pointer' }}
+              />
+            </div>
+          </div>
 
           <div style={{ fontSize: 11, color: '#e6cb94', fontWeight: 600, marginBottom: 4 }}>Save Slots</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>

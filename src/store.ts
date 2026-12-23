@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { audioSystem } from './systems/AudioSystem'
 import { clamp } from './systems/noise'
 import { BuildingType, navigationGrid } from './navigationGrid'
 import {
@@ -860,13 +861,25 @@ export interface GameState {
   activePanel: ActivePanel
   setActivePanel: (panel: ActivePanel) => void
 
-  // Camera / Villager Possession
+  // Camera / Villager Possession & RTS Camera Settings
   cameraMode: CameraMode
   possessedVillagerId: string | null
   toggleCameraMode: () => void
   possessVillager: (id: string) => void
   cameraTarget: [number, number, number]
   setCameraTarget: (target: [number, number, number]) => void
+  edgeScrollEnabled: boolean
+  setEdgeScrollEnabled: (on: boolean) => void
+  cursorFocusZoom: boolean
+  setCursorFocusZoom: (on: boolean) => void
+  cameraSpeedScale: number
+  setCameraSpeedScale: (scale: number) => void
+  zoomSensitivity: number
+  setZoomSensitivity: (sens: number) => void
+  soundMuted: boolean
+  toggleSoundMuted: () => void
+  soundVolume: number
+  setSoundVolume: (vol: number) => void
 
   // Tools, Building Placement, Moving & Terraforming
   activeCategory: ToolCategory
@@ -1061,7 +1074,7 @@ export const useStore = create<GameState>((set, get) => ({
 
   showGrid: false,
   toggleGrid: () => set((s) => ({ showGrid: !s.showGrid })),
-  showMinimap: true,
+  showMinimap: false,
   toggleMinimap: () => set((s) => ({ showMinimap: !s.showMinimap })),
   hideUI: false,
   toggleHideUI: () => set((s) => ({ hideUI: !s.hideUI })),
@@ -1095,6 +1108,24 @@ export const useStore = create<GameState>((set, get) => ({
   },
   cameraTarget: [0, 3.2, 31],
   setCameraTarget: (target) => set({ cameraTarget: target }),
+  edgeScrollEnabled: true,
+  setEdgeScrollEnabled: (on) => set({ edgeScrollEnabled: on }),
+  cursorFocusZoom: true,
+  setCursorFocusZoom: (on) => set({ cursorFocusZoom: on }),
+  cameraSpeedScale: 1.0,
+  setCameraSpeedScale: (scale) => set({ cameraSpeedScale: scale }),
+  zoomSensitivity: 0.1,
+  setZoomSensitivity: (sens) => set({ zoomSensitivity: sens }),
+  soundMuted: false,
+  toggleSoundMuted: () => {
+    audioSystem.unlock()
+    set((s) => ({ soundMuted: !s.soundMuted }))
+  },
+  soundVolume: 0.65,
+  setSoundVolume: (vol) => {
+    audioSystem.unlock()
+    set({ soundVolume: clamp(vol, 0, 1) })
+  },
 
   activeCategory: 'select',
   setActiveCategory: (cat) =>
@@ -1278,6 +1309,8 @@ export const useStore = create<GameState>((set, get) => ({
         ...s.events.slice(0, 14),
       ],
     })
+    if (type === 'lightning') audioSystem.playThunder(1.0)
+    else audioSystem.playAlertWarn()
   },
 
   saveGameState: (slot = AUTO_SAVE_SLOT) => {
@@ -1306,6 +1339,7 @@ export const useStore = create<GameState>((set, get) => ({
       window.localStorage.setItem(`${SAVE_PREFIX}${slot}`, JSON.stringify(payload))
       if (slot !== AUTO_SAVE_SLOT) {
         s.logEvent(`Saved kingdom to ${slot.toUpperCase()}.`, 'good')
+        audioSystem.playSuccessChime()
       }
     } catch {
       s.logEvent('Could not persist save to browser storage.', 'warn')
@@ -1467,6 +1501,7 @@ export const useStore = create<GameState>((set, get) => ({
       instant ? `Built ${def.name}.` : `Placed ${def.name} foundation — Builders constructing.`,
       'good'
     )
+    audioSystem.playBuildPlace(instant)
     return true
   },
 

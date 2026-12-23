@@ -1,14 +1,11 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react'
 import * as THREE from 'three'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { OrbitControls } from '@react-three/drei'
 import { EffectComposer, Bloom, Vignette, N8AO, ToneMapping } from '@react-three/postprocessing'
 import { ToneMappingMode } from 'postprocessing'
-import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib'
+import { CameraController } from './camera/CameraController'
+import { DEFAULT_CAMERA_CONFIG } from './camera/CameraSettings'
 import {
-  CLEARING_CENTER_X,
-  CLEARING_CENTER_Z,
-  CLEARING_HEIGHT,
   HALF_TERRAIN,
   IslandTerrain,
   WATER_LEVEL,
@@ -29,13 +26,28 @@ import { QAReport } from './qaValidator'
 import { navigationGrid } from './navigationGrid'
 import { useStore } from './store'
 import { clamp } from './systems/noise'
+import { audioSystem } from './systems/AudioSystem'
 import { useModelAvailable } from './systems/useOptionalGLTF'
 
 function SimulationLoop() {
   const tickSimulation = useStore((s) => s.tickSimulation)
+  const { camera } = useThree()
   const acc = useRef(0)
   useFrame((_, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05)
+    const s = useStore.getState()
+    audioSystem.update(dt, {
+      weatherState: s.weatherState,
+      season: s.season,
+      timeOfDay: s.timeOfDay,
+      simSpeed: s.simSpeed,
+      camX: camera.position.x,
+      camY: camera.position.y,
+      camZ: camera.position.z,
+      muted: s.soundMuted,
+      volume: s.soundVolume,
+    })
+
     acc.current += dt
     if (acc.current >= 0.12) {
       tickSimulation(acc.current)
@@ -48,106 +60,55 @@ function SimulationLoop() {
 function RTSCamera() {
   const cameraMode = useStore((s) => s.cameraMode)
   const seed = useStore((s) => s.seed)
-  const cameraTarget = useStore((s) => s.cameraTarget)
   const setCameraTarget = useStore((s) => s.setCameraTarget)
-  const controlsRef = useRef<OrbitControlsImpl>(null)
-  const keys = useRef<Record<string, boolean>>({})
-  const { camera } = useThree()
-  const initialized = useRef(false)
+  const edgeScrollEnabled = useStore((s) => s.edgeScrollEnabled)
+  const cursorFocusZoom = useStore((s) => s.cursorFocusZoom)
+  const cameraSpeedScale = useStore((s) => s.cameraSpeedScale)
+  const zoomSensitivity = useStore((s) => s.zoomSensitivity)
+  const { camera, gl } = useThree()
+
+  const controllerRef = useRef<CameraController | null>(null)
+  if (!controllerRef.current) {
+    controllerRef.current = new CameraController()
+  }
+  const lastSynced = useRef<[number, number, number]>([0, 0, 0])
+
+  useEffect(() => {
+    const ctrl = controllerRef.current!
+    ctrl.config.edgeScrolling.enabled = edgeScrollEnabled
+    ctrl.config.edgeScrolling.speed = DEFAULT_CAMERA_CONFIG.edgeScrolling.speed * cameraSpeedScale
+    ctrl.config.movementSpeed = DEFAULT_CAMERA_CONFIG.movementSpeed * cameraSpeedScale
+    ctrl.config.zoom.focusOnCursor = cursorFocusZoom
+    ctrl.config.zoom.sensitivity = zoomSensitivity
+  }, [edgeScrollEnabled, cursorFocusZoom, cameraSpeedScale, zoomSensitivity])
 
   useEffect(() => {
     if (cameraMode !== 'rts') return
-    if (!initialized.current) {
-      camera.position.set(0, 50, 82)
-      if (controlsRef.current) {
-        controlsRef.current.target.set(CLEARING_CENTER_X, CLEARING_HEIGHT + 0.4, CLEARING_CENTER_Z + 6.5)
-        controlsRef.current.update()
-      }
-      initialized.current = true
-    } else if (controlsRef.current) {
-      const [tx, ty, tz] = cameraTarget
-      controlsRef.current.target.set(tx, Math.max(ty, 1.0), tz)
-      camera.position.set(tx + 18, ty + 28, tz + 36)
-      controlsRef.current.update()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cameraMode])
-
-  useEffect(() => {
-    const down = (e: KeyboardEvent) => {
-      keys.current[e.code] = true
-    }
-    const up = (e: KeyboardEvent) => {
-      keys.current[e.code] = false
-    }
-    window.addEventListener('keydown', down)
-    window.addEventListener('keyup', up)
+    const ctrl = controllerRef.current!
+    ctrl.syncOnEnterRts(camera, useStore.getState().cameraTarget)
+    ctrl.attach(gl.domElement)
     return () => {
-      window.removeEventListener('keydown', down)
-      window.removeEventListener('keyup', up)
+      ctrl.detach()
     }
-  }, [])
+  }, [cameraMode, camera, gl.domElement])
 
   useFrame((_, rawDelta) => {
-    if (cameraMode !== 'rts' || !controlsRef.current) return
-    const dt = Math.min(rawDelta, 0.05)
-    const controls = controlsRef.current
-    const k = keys.current
+    if (cameraMode !== 'rts') return
+    const ctrl = controllerRef.current!
+    ctrl.update(rawDelta, camera, seed)
 
-    const f = (k.KeyW || k.ArrowUp ? 1 : 0) - (k.KeyS || k.ArrowDown ? 1 : 0)
-    const r = (k.KeyD || k.ArrowRight ? 1 : 0) - (k.KeyA || k.ArrowLeft ? 1 : 0)
-    const rot = (k.KeyE ? 1 : 0) - (k.KeyQ ? 1 : 0)
-    if (rot !== 0) {
-      const offset = camera.position.clone().sub(controls.target)
-      offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), rot * 1.45 * dt)
-      camera.position.copy(controls.target).add(offset)
+    const [lx, ly, lz] = lastSynced.current
+    if (
+      Math.abs(ctrl.target.x - lx) > 0.05 ||
+      Math.abs(ctrl.target.y - ly) > 0.05 ||
+      Math.abs(ctrl.target.z - lz) > 0.05
+    ) {
+      lastSynced.current = [ctrl.target.x, ctrl.target.y, ctrl.target.z]
+      setCameraTarget(lastSynced.current)
     }
-    if (f !== 0 || r !== 0) {
-      const forward = new THREE.Vector3()
-      camera.getWorldDirection(forward)
-      forward.y = 0
-      forward.normalize()
-      const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize()
-      const speed = (k.ShiftLeft || k.ShiftRight ? 40 : 24) * dt
-      const move = new THREE.Vector3().addScaledVector(forward, f * speed).addScaledVector(right, r * speed)
-      camera.position.add(move)
-      controls.target.add(move)
-    }
-
-    const bound = HALF_TERRAIN - 10
-    controls.target.x = clamp(controls.target.x, -bound, bound)
-    controls.target.z = clamp(controls.target.z, -bound, bound)
-    const targetFloor = Math.max(getTerrainHeight(controls.target.x, controls.target.z, seed), WATER_LEVEL)
-    controls.target.y = Math.max(controls.target.y, targetFloor + 0.5)
-
-    // Strictly clamp camera above terrain & water
-    const camGround = Math.max(getTerrainHeight(camera.position.x, camera.position.z, seed), WATER_LEVEL)
-    if (camera.position.y < camGround + 2.4) camera.position.y = camGround + 2.4
-
-    setCameraTarget([controls.target.x, controls.target.y, controls.target.z])
   })
 
-  if (cameraMode !== 'rts') return null
-  return (
-    <OrbitControls
-      ref={controlsRef}
-      makeDefault
-      enableDamping
-      dampingFactor={0.07}
-      minDistance={4}
-      maxDistance={125}
-      minPolarAngle={0.2}
-      maxPolarAngle={Math.PI * 0.45}
-      mouseButtons={{
-        LEFT: THREE.MOUSE.ROTATE,
-        MIDDLE: THREE.MOUSE.DOLLY,
-        RIGHT: THREE.MOUSE.PAN,
-      }}
-      panSpeed={0.95}
-      rotateSpeed={0.62}
-      zoomSpeed={0.95}
-    />
-  )
+  return null
 }
 
 function FirstPersonCamera() {
@@ -278,7 +239,11 @@ function FirstPersonCamera() {
       while (dYaw > Math.PI) dYaw -= Math.PI * 2
       while (dYaw < -Math.PI) dYaw += Math.PI * 2
       charYaw.current += dYaw * Math.min(1, dt * 11)
+      const prevBob = bob.current
       bob.current += dt * (sprinting ? 13 : 8.5)
+      if (Math.floor(prevBob / Math.PI) !== Math.floor(bob.current / Math.PI)) {
+        audioSystem.playFootstep(sprinting, pos.current.x, pos.current.z)
+      }
     }
 
     const groundY = Math.max(getWalkSurfaceHeight(pos.current.x, pos.current.z, seed), WATER_LEVEL)
