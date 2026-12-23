@@ -441,6 +441,62 @@ function FirewoodPile({ mats }: { mats: BaseMats }) {
   )
 }
 
+const CROP_MODEL_URLS: Record<CropType, string> = {
+  wheat: '/assets/farming/crops/wheat.glb',
+  barley: '/assets/farming/crops/barley.glb',
+  carrots: '/assets/farming/crops/carrots.glb',
+  cabbage: '/assets/farming/crops/cabbage.glb',
+  potatoes: '/assets/farming/crops/potatoes.glb',
+  beans: '/assets/farming/crops/beans.glb',
+}
+
+const ORCHARD_MODEL_URLS: Record<OrchardType, string> = {
+  apple: '/assets/farming/orchards/apple_tree.glb',
+  pear: '/assets/farming/orchards/pear_tree.glb',
+  berry: '/assets/farming/orchards/berry_bush.glb',
+}
+
+function FarmingAssetClone({
+  url,
+  position = [0, 0, 0],
+  rotation = [0, 0, 0],
+  scale = 1,
+}: {
+  url: string
+  position?: [number, number, number]
+  rotation?: [number, number, number]
+  scale?: number | [number, number, number]
+}) {
+  const gltf = useGLTF(url)
+  const cloned = useMemo(() => {
+    const copy = gltf.scene.clone(true)
+    copy.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        child.castShadow = true
+        child.receiveShadow = true
+      }
+    })
+    return copy
+  }, [gltf.scene])
+  return <primitive object={cloned} position={position} rotation={rotation} scale={scale} />
+}
+
+function OptionalFarmingProp({
+  url,
+  position = [0, 0, 0],
+  rotation = [0, 0, 0],
+  scale = 1,
+}: {
+  url: string
+  position?: [number, number, number]
+  rotation?: [number, number, number]
+  scale?: number | [number, number, number]
+}) {
+  const available = useModelAvailable(url)
+  if (!available) return null
+  return <FarmingAssetClone url={url} position={position} rotation={rotation} scale={scale} />
+}
+
 function CropField({
   mats,
   growth = 0.6,
@@ -454,6 +510,8 @@ function CropField({
 }) {
   const rowRef = useRef<THREE.Group>(null)
   const g = clamp(growth, 0.12, 1)
+  const cropUrl = CROP_MODEL_URLS[cropType] ?? CROP_MODEL_URLS.wheat
+  const hasCropGLB = useModelAvailable(cropUrl)
 
   useFrame((state) => {
     if (!rowRef.current) return
@@ -471,6 +529,10 @@ function CropField({
       ? mats.wheat
       : mats.wheatGreen
   void CROP_DEFS
+
+  const plantScale = 0.28 + g * 0.88
+  const rowZs = [-1.8, -0.9, 0, 0.9, 1.8]
+  const colXs = [-2.4, -1.2, 0, 1.2, 2.4]
 
   return (
     <group>
@@ -490,17 +552,42 @@ function CropField({
         </group>
       ))}
       <group ref={rowRef}>
-        {[-1.8, -0.9, 0, 0.9, 1.8].map((rz) => (
-          <mesh
-            key={rz}
-            position={[0, 0.12 + g * (cropType === 'potatoes' ? 0.24 : 0.36), rz]}
-            material={rowMat}
-            castShadow={g > 0.4}
-          >
-            <boxGeometry args={[6.4, g * (cropType === 'potatoes' ? 0.48 : 0.72), 0.44]} />
-          </mesh>
-        ))}
+        {hasCropGLB
+          ? rowZs.map((rz, ri) =>
+              colXs.map((cx, ci) => (
+                <FarmingAssetClone
+                  key={`${ri}-${ci}`}
+                  url={cropUrl}
+                  position={[cx, 0.12, rz]}
+                  rotation={[0, ((ri * 5 + ci) * 0.73) % (Math.PI * 2), 0]}
+                  scale={[plantScale, plantScale * (damaged ? 0.65 : 1), plantScale]}
+                />
+              ))
+            )
+          : rowZs.map((rz) => (
+              <mesh
+                key={rz}
+                position={[0, 0.12 + g * (cropType === 'potatoes' ? 0.24 : 0.36), rz]}
+                material={rowMat}
+                castShadow={g > 0.4}
+              >
+                <boxGeometry args={[6.4, g * (cropType === 'potatoes' ? 0.48 : 0.72), 0.44]} />
+              </mesh>
+            ))}
       </group>
+      {/* Farming props along field border */}
+      <OptionalFarmingProp
+        url="/assets/farming/infrastructure/scarecrow.glb"
+        position={[-3.25, 0.12, 2.05]}
+        rotation={[0, 0.4, 0]}
+        scale={0.92}
+      />
+      <OptionalFarmingProp
+        url={isGrain ? '/assets/farming/grain/wheat_sheaf.glb' : '/assets/farming/tools/wooden_crate.glb'}
+        position={[3.15, 0.12, 2.0]}
+        rotation={[0, -0.35, 0]}
+        scale={1.0}
+      />
     </group>
   )
 }
@@ -514,6 +601,8 @@ function FruitOrchard({
   growth?: number
   orchardType?: OrchardType
 }) {
+  const orchardUrl = ORCHARD_MODEL_URLS[orchardType] ?? ORCHARD_MODEL_URLS.apple
+  const hasOrchardGLB = useModelAvailable(orchardUrl)
   const fruitColor =
     orchardType === 'apple' ? '#b83834' : orchardType === 'pear' ? '#b5b842' : '#583878'
   const scale = 0.55 + clamp(growth, 0.1, 1) * 0.48
@@ -522,24 +611,40 @@ function FruitOrchard({
       <mesh position={[0, 0.04, 0]} material={mats.soil} receiveShadow>
         <boxGeometry args={[7.4, 0.14, 5.4]} />
       </mesh>
-      {[-2.1, 0, 2.1].map((tx) =>
-        [-1.3, 1.3].map((tz) => (
-          <group key={`${tx}-${tz}`} position={[tx, 0.08, tz]} scale={scale}>
-            <mesh position={[0, 0.72, 0]} material={mats.darkWood} castShadow>
-              <cylinderGeometry args={[0.1, 0.16, 1.45, 7]} />
-            </mesh>
-            <mesh position={[0, 1.78, 0]} material={mats.wheatGreen} castShadow>
-              <dodecahedronGeometry args={[0.85, 1]} />
-            </mesh>
-            {growth > 0.55 && (
-              <mesh position={[0.42, 1.65, 0.36]}>
-                <sphereGeometry args={[0.14, 6, 6]} />
-                <meshStandardMaterial color={fruitColor} roughness={0.6} />
+      {[-2.1, 0, 2.1].map((tx, xi) =>
+        [-1.3, 1.3].map((tz, zi) =>
+          hasOrchardGLB ? (
+            <FarmingAssetClone
+              key={`${tx}-${tz}`}
+              url={orchardUrl}
+              position={[tx, 0.1, tz]}
+              rotation={[0, (xi * 2 + zi) * 1.15, 0]}
+              scale={orchardType === 'berry' ? scale * 1.25 : scale * 0.95}
+            />
+          ) : (
+            <group key={`${tx}-${tz}`} position={[tx, 0.08, tz]} scale={scale}>
+              <mesh position={[0, 0.72, 0]} material={mats.darkWood} castShadow>
+                <cylinderGeometry args={[0.1, 0.16, 1.45, 7]} />
               </mesh>
-            )}
-          </group>
-        ))
+              <mesh position={[0, 1.78, 0]} material={mats.wheatGreen} castShadow>
+                <dodecahedronGeometry args={[0.85, 1]} />
+              </mesh>
+              {growth > 0.55 && (
+                <mesh position={[0.42, 1.65, 0.36]}>
+                  <sphereGeometry args={[0.14, 6, 6]} />
+                  <meshStandardMaterial color={fruitColor} roughness={0.6} />
+                </mesh>
+              )}
+            </group>
+          )
+        )
       )}
+      <OptionalFarmingProp
+        url="/assets/farming/tools/wooden_crate.glb"
+        position={[3.0, 0.1, 2.1]}
+        rotation={[0, 0.5, 0]}
+        scale={0.95}
+      />
     </group>
   )
 }
@@ -575,6 +680,11 @@ function WindmillStructure({ mats }: { mats: BaseMats }) {
           </group>
         ))}
       </group>
+      {/* Grain sacks, flour barrel & harvested wheat sheaves beside windmill */}
+      <OptionalFarmingProp url="/assets/farming/grain/grain_sack.glb" position={[-1.7, 0, 1.7]} scale={1.1} />
+      <OptionalFarmingProp url="/assets/farming/grain/grain_sack.glb" position={[-1.2, 0, 1.95]} rotation={[0, 0.7, 0]} scale={0.95} />
+      <OptionalFarmingProp url="/assets/farming/grain/flour_barrel.glb" position={[1.7, 0, 1.65]} scale={1.05} />
+      <OptionalFarmingProp url="/assets/farming/grain/wheat_sheaf.glb" position={[2.25, 0, 1.15]} rotation={[0, -0.4, 0]} scale={1.1} />
     </group>
   )
 }
@@ -840,16 +950,23 @@ function renderStructure(
   const fp = BUILDING_FOOTPRINTS[b.type]
   switch (b.type) {
     case 'barn':
-      return hasBarnGLB ? (
-        <GLBModel
-          url="/models/barn.glb"
-          targetW={fp.halfW * 2}
-          targetD={fp.halfD * 2}
-          targetH={fp.height}
-          alignLongAxisToX
-        />
-      ) : (
-        <WoodenBarn mats={mats} />
+      return (
+        <group>
+          {hasBarnGLB ? (
+            <GLBModel
+              url="/models/barn.glb"
+              targetW={fp.halfW * 2}
+              targetD={fp.halfD * 2}
+              targetH={fp.height}
+              alignLongAxisToX
+            />
+          ) : (
+            <WoodenBarn mats={mats} />
+          )}
+          <OptionalFarmingProp url="/assets/farming/grain/hay_bale.glb" position={[-3.6, 0, 2.8]} rotation={[0, 0.25, 0]} />
+          <OptionalFarmingProp url="/assets/farming/grain/grain_sack.glb" position={[3.2, 0, 2.7]} scale={1.1} />
+          <OptionalFarmingProp url="/assets/farming/tools/wheelbarrow.glb" position={[2.2, 0, 3.1]} rotation={[0, -0.6, 0]} />
+        </group>
       )
     case 'shack':
       return hasShackGLB ? (

@@ -53,9 +53,9 @@ function createGrassClumpGeometry(): THREE.BufferGeometry {
     const ox = Math.cos(angle) * radial
     const oz = Math.sin(angle) * radial
 
-    const height = isHeroBlade ? 0.54 + rng() * 0.14 : 0.34 + rng() * 0.18
-    const baseHalfW = isHeroBlade ? 0.032 : 0.026
-    const curve = 0.1 + rng() * 0.16
+    const height = isHeroBlade ? 0.36 + rng() * 0.14 : 0.22 + rng() * 0.14
+    const baseHalfW = isHeroBlade ? 0.022 : 0.018
+    const curve = 0.14 + rng() * 0.18
 
     // Blade cross-width direction perpendicular to outward lean angle
     const dirX = Math.cos(angle)
@@ -117,15 +117,15 @@ function getSeasonalGrassPalette(season: Season) {
   switch (season) {
     case 'Summer':
       return {
-        root: new THREE.Color('#1d3310'),
-        mid: new THREE.Color('#4b7826'),
-        tip: new THREE.Color('#97b548'),
+        root: new THREE.Color('#1c2e11'),
+        mid: new THREE.Color('#426923'),
+        tip: new THREE.Color('#849e3e'),
       }
     case 'Autumn':
       return {
         root: new THREE.Color('#352d14'),
         mid: new THREE.Color('#7a6b29'),
-        tip: new THREE.Color('#c2993e'),
+        tip: new THREE.Color('#b8903a'),
       }
     case 'Winter':
       return {
@@ -136,9 +136,9 @@ function getSeasonalGrassPalette(season: Season) {
     case 'Spring':
     default:
       return {
-        root: new THREE.Color('#1c3012'),
-        mid: new THREE.Color('#477527'),
-        tip: new THREE.Color('#8aae42'),
+        root: new THREE.Color('#1a2c11'),
+        mid: new THREE.Color('#3e6622'),
+        tip: new THREE.Color('#77983c'),
       }
   }
 }
@@ -200,17 +200,20 @@ export function RealisticGrass() {
       if (slope > 0.56) return false
 
       const patch = fbm2D(x * 0.08, z * 0.08, 2, 2.0, 0.5, seed + 551) * 0.5 + 0.5
-      const s = (0.72 + rng() * 0.65) * (0.82 + patch * 0.34) * heightScaleBoost
+      // Natural ankle-to-knee height feathering along dirt road edges
+      const roadEdgeTaper =
+        z > 48 && Math.abs(x) < 4.5 ? clamp((Math.abs(x) - 2.15) / 1.9, 0.48, 1.0) : 1.0
+      const s = (0.72 + rng() * 0.62) * (0.82 + patch * 0.34) * heightScaleBoost
       list.push({
         x,
         y: y - 0.03,
         z,
         scaleX: s * (0.9 + rng() * 0.25),
-        scaleY: s * (0.78 + rng() * 0.55),
+        scaleY: s * (0.75 + rng() * 0.5) * roadEdgeTaper,
         scaleZ: s * (0.9 + rng() * 0.25),
         rotY: rng() * Math.PI * 2,
-        leanX: (rng() - 0.5) * 0.16,
-        leanZ: (rng() - 0.5) * 0.16,
+        leanX: (rng() - 0.5) * 0.22,
+        leanZ: (rng() - 0.5) * 0.22,
         tint: rng(),
       })
       return true

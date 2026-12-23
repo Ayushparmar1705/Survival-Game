@@ -1,0 +1,253 @@
+{
+  "generatedAt": "2026-12-23T10:25:59.430Z",
+  "rootUrl": "/assets/farming",
+  "categories": {
+    "crops": 6,
+    "grain": 4,
+    "orchards": 3,
+    "infrastructure": 2,
+    "tools": 5
+  },
+  "assets": [
+    {
+      "id": "crops/wheat",
+      "category": "crops",
+      "label": "Wheat Crop Cluster",
+      "url": "/assets/farming/crops/wheat.glb",
+      "bytes": 261268,
+      "dimensionsMeters": {
+        "x": 0.816,
+        "y": 1.247,
+        "z": 0.872
+      }
+    },
+    {
+      "id": "crops/barley",
+      "category": "crops",
+      "label": "Barley Crop Cluster",
+      "url": "/assets/farming/crops/barley.glb",
+      "bytes": 354756,
+      "dimensionsMeters": {
+        "x": 0.784,
+        "y": 1.206,
+        "z": 0.781
+      }
+    },
+    {
+      "id": "crops/carrots",
+      "category": "crops",
+      "label": "Carrot Ridge & Tops",
+      "url": "/assets/farming/crops/carrots.glb",
+      "bytes": 66972,
+      "dimensionsMeters": {
+        "x": 0.944,
+        "y": 0.554,
+        "z": 0.782
+      }
+    },
+    {
+      "id": "crops/cabbage",
+      "category": "crops",
+      "label": "Layered Cabbage Rosettes",
+      "url": "/assets/farming/crops/cabbage.glb",
+      "bytes": 62964,
+      "dimensionsMeters": {
+        "x": 0.96,
+        "y": 0.332,
+        "z": 0.96
+      }
+    },
+    {
+      "id": "crops/potatoes",
+      "category": "crops",
+      "label": "Potato Hillock & Tubers",
+      "url": "/assets/farming/crops/potatoes.glb",
+      "bytes": 68272,
+      "dimensionsMeters": {
+        "x": 0.963,
+        "y": 0.573,
+        "z": 0.669
+      }
+    },
+    {
+      "id": "crops/beans",
+      "category": "crops",
+      "label": "Climbing Bean Trellis",
+      "url": "/assets/farming/crops/beans.glb",
+      "bytes": 122004,
+      "dimensionsMeters": {
+        "x": 0.96,
+        "y": 1.057,
+        "z": 0.608
+      }
+    },
+    {
+      "id": "grain/wheat_sheaf",
+      "category": "grain",
+      "label": "Tied Wheat Sheaf",
+      "url": "/assets/farming/grain/wheat_sheaf.glb",
+      "bytes": 218384,
+      "dimensionsMeters": {
+        "x": 0.342,
+        "y": 0.981,
+        "z": 0.552
+      }
+    },
+    {
+      "id": "grain/grain_sack",
+      "category": "grain",
+      "label": "Burlap Grain Sack",
+      "url": "/assets/farming/grain/grain_sack.glb",
+      "bytes": 15672,
+      "dimensionsMeters": {
+        "x": 0.546,
+        "y": 0.62,
+        "z": 0.47
+      }
+    },
+    {
+      "id": "grain/flour_barrel",
+      "category": "grain",
+      "label": "Cooped Flour Barrel",
+      "url": "/assets/farming/grain/flour_barrel.glb",
+      "bytes": 29392,
+      "dimensionsMeters": {
+        "x": 0.68,
+        "y": 0.737,
+        "z": 0.68
+      }
+    },
+    {
+      "id": "grain/hay_bale",
+      "category": "grain",
+      "label": "Bound Straw Hay Bale",
+      "url": "/assets/farming/grain/hay_bale.glb",
+      "bytes": 37064,
+      "dimensionsMeters": {
+        "x": 1.201,
+        "y": 0.475,
+        "z": 0.558
+      }
+    },
+    {
+      "id": "orchards/apple_tree",
+      "category": "orchards",
+      "label": "Orchard Apple Tree",
+      "url": "/assets/farming/orchards/apple_tree.glb",
+      "bytes": 116436,
+      "dimensionsMeters": {
+        "x": 2.47,
+        "y": 3.104,
+        "z": 2.27
+      }
+    },
+    {
+      "id": "orchards/pear_tree",
+      "category": "orchards",
+      "label": "Orchard Pear Tree",
+      "url": "/assets/farming/orchards/pear_tree.glb",
+      "bytes": 116556,
+      "dimensionsMeters": {
+        "x": 2.12,
+        "y": 3.533,
+        "z": 1.98
+      }
+    },
+    {
+      "id": "orchards/berry_bush",
+      "category": "orchards",
+      "label": "Fruiting Berry Bush",
+      "url": "/assets/farming/orchards/berry_bush.glb",
+      "bytes": 123440,
+      "dimensionsMeters": {
+        "x": 0.886,
+        "y": 0.74,
+        "z": 0.977
+      }
+    },
+    {
+      "id": "infrastructure/raised_plot",
+      "category": "infrastructure",
+      "label": "Timber Raised Farm Plot",
+      "url": "/assets/farming/infrastructure/raised_plot.glb",
+      "bytes": 24468,
+      "dimensionsMeters": {
+        "x": 2.31,
+        "y": 0.38,
+        "z": 1.51
+      }
+    },
+    {
+      "id": "infrastructure/scarecrow",
+      "category": "infrastructure",
+      "label": "Field Scarecrow",
+      "url": "/assets/farming/infrastructure/scarecrow.glb",
+      "bytes": 32720,
+      "dimensionsMeters": {
+        "x": 1.15,
+        "y": 1.918,
+        "z": 0.68
+      }
+    },
+    {
+      "id": "tools/wooden_crate",
+      "category": "tools",
+      "label": "Harvest Produce Crate",
+      "url": "/assets/farming/tools/wooden_crate.glb",
+      "bytes": 51196,
+      "dimensionsMeters": {
+        "x": 0.68,
+        "y": 0.44,
+        "z": 0.52
+      }
+    },
+    {
+      "id": "tools/wheelbarrow",
+      "category": "tools",
+      "label": "Timber Farm Wheelbarrow",
+      "url": "/assets/farming/tools/wheelbarrow.glb",
+      "bytes": 26448,
+      "dimensionsMeters": {
+        "x": 0.56,
+        "y": 0.683,
+        "z": 1.568
+      }
+    },
+    {
+      "id": "tools/watering_trough",
+      "category": "tools",
+      "label": "Oak Watering Trough",
+      "url": "/assets/farming/tools/watering_trough.glb",
+      "bytes": 18064,
+      "dimensionsMeters": {
+        "x": 1.25,
+        "y": 0.5,
+        "z": 0.62
+      }
+    },
+    {
+      "id": "tools/scythe",
+      "category": "tools",
+      "label": "Forged Grain Scythe",
+      "url": "/assets/farming/tools/scythe.glb",
+      "bytes": 15940,
+      "dimensionsMeters": {
+        "x": 0.761,
+        "y": 1.52,
+        "z": 0.049
+      }
+    },
+    {
+      "id": "tools/pitchfork",
+      "category": "tools",
+      "label": "Iron 3-Tine Pitchfork",
+      "url": "/assets/farming/tools/pitchfork.glb",
+      "bytes": 13632,
+      "dimensionsMeters": {
+        "x": 0.26,
+        "y": 1.68,
+        "z": 0.075
+      }
+    }
+  ]
+}
