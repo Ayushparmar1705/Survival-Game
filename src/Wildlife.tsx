@@ -104,6 +104,8 @@ export function Wildlife() {
   const seed = useStore((s) => s.seed)
   const simSpeed = useStore((s) => s.simSpeed)
   const wildlife = useStore((s) => s.wildlife)
+  const season = useStore((s) => s.season)
+  const timeOfDay = useStore((s) => s.timeOfDay)
 
   const animals = useMemo(() => createInitialAnimals(seed), [seed])
   const groupRefs = useRef<Array<THREE.Group | null>>([])
@@ -124,6 +126,7 @@ export function Wildlife() {
   useFrame((_, rawDelta) => {
     if (simSpeed === 0) return
     const dt = Math.min(rawDelta, 0.05) * Math.min(simSpeed, 4)
+    const isProwlTime = season === 'Winter' || timeOfDay > 19.2 || timeOfDay < 5.5
 
     for (let i = 0; i < animals.length; i++) {
       const a = animals[i]
@@ -162,15 +165,19 @@ export function Wildlife() {
         const nx = a.x + vx
         const nz = a.z + vz
         const gh = getTerrainHeight(nx, nz, seed)
+        const allowCloser = a.kind === 'wolf' && isProwlTime ? !isInsideClearing(nx, nz, 0.4) : !isInsideClearing(nx, nz, 1.5)
         if (
           gh > WATER_LEVEL + 0.5 &&
-          !isInsideClearing(nx, nz, 1.5) &&
+          allowCloser &&
           Math.abs(nx) < 84 &&
           Math.abs(nz) < 84
         ) {
           a.x = nx
           a.z = nz
           a.y = gh
+          if (a.kind === 'wolf' && isProwlTime && Math.hypot(nx, nz - 34) > 48 && Math.random() < 0.02) {
+            a.yaw = Math.atan2(-nx, 34 - nz)
+          }
         } else {
           a.yaw += Math.PI * 0.75
         }

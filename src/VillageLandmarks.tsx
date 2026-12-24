@@ -8,6 +8,7 @@ import {
   VILLAGE_BRIDGES,
   WATER_LEVEL,
   getTerrainHeight,
+  getWalkSurfaceHeight,
 } from './Terrain'
 import { getTextureLibrary } from './systems/textures'
 import { useStore } from './store'
@@ -412,6 +413,221 @@ function WaterfallRapids() {
   )
 }
 
+function LiveMerchantTraders({
+  seed,
+  mats,
+}: {
+  seed: number
+  mats: {
+    wood: THREE.MeshStandardMaterial
+    darkWood: THREE.MeshStandardMaterial
+    plank: THREE.MeshStandardMaterial
+    banner: THREE.MeshStandardMaterial
+    sail: THREE.MeshStandardMaterial
+    ember: THREE.MeshStandardMaterial
+  }
+}) {
+  const tradeState = useStore((s) => s.tradeState)
+  const setActivePanel = useStore((s) => s.setActivePanel)
+  const boatRef = useRef<THREE.Group>(null)
+  const caravanRef = useRef<THREE.Group>(null)
+  const wheelRefs = useRef<Array<THREE.Group | null>>([])
+
+  useFrame((state, rawDelta) => {
+    const t = state.clock.elapsedTime
+    const dt = Math.min(rawDelta, 0.05)
+    const elapsedStay = tradeState.totalStayHours - tradeState.hoursRemaining
+
+    if (boatRef.current) {
+      const isBoatVisit = tradeState.active && tradeState.kind === 'boat'
+      // Smoothly sail in from eastern cove (x=54) to dock beside SE piers (x=23.2, z=41.5)
+      const approach = isBoatVisit ? Math.min(1, elapsedStay * 0.75 + 0.25) : 0
+      const targetX = isBoatVisit ? THREE.MathUtils.lerp(54, 23.2, approach) : 64
+      const targetZ = isBoatVisit ? THREE.MathUtils.lerp(46, 41.2, approach) : 48
+      boatRef.current.position.x = THREE.MathUtils.lerp(boatRef.current.position.x, targetX, Math.min(1, dt * 1.4))
+      boatRef.current.position.z = THREE.MathUtils.lerp(boatRef.current.position.z, targetZ, Math.min(1, dt * 1.4))
+      boatRef.current.position.y = WATER_LEVEL + 0.14 + Math.sin(t * 1.7) * 0.08
+      boatRef.current.rotation.z = Math.sin(t * 1.3) * 0.035
+      boatRef.current.rotation.x = Math.cos(t * 1.1) * 0.025
+      boatRef.current.rotation.y = isBoatVisit ? -2.35 : 0.78
+      boatRef.current.visible = tradeState.active && tradeState.kind === 'boat'
+    }
+
+    if (caravanRef.current) {
+      const isCaravanVisit = tradeState.active && tradeState.kind === 'caravan'
+      // Roll north along the sunlit forest dirt road (z=86) up to just south of CoveredGatehouse (z=61.8)
+      const approach = isCaravanVisit ? Math.min(1, elapsedStay * 0.65 + 0.2) : 0
+      const targetZ = isCaravanVisit ? THREE.MathUtils.lerp(85, 61.8, approach) : 92
+      const prevZ = caravanRef.current.position.z
+      caravanRef.current.position.x = 0.0
+      caravanRef.current.position.z = THREE.MathUtils.lerp(prevZ, targetZ, Math.min(1, dt * 1.3))
+      const dz = Math.abs(caravanRef.current.position.z - prevZ)
+      const gy = getWalkSurfaceHeight(0, caravanRef.current.position.z, seed)
+      caravanRef.current.position.y = Math.max(WATER_LEVEL + 0.2, gy)
+      caravanRef.current.visible = isCaravanVisit
+      wheelRefs.current.forEach((w) => {
+        if (w) w.rotation.x -= dz * 2.2
+      })
+    }
+  })
+
+  return (
+    <group>
+      {/* River Merchant Cog docking beside SE River Piers */}
+      <group
+        ref={boatRef}
+        position={[23.2, WATER_LEVEL + 0.14, 41.2]}
+        rotation={[0, -2.35, 0]}
+        onClick={(e) => {
+          e.stopPropagation()
+          setActivePanel('trade')
+        }}
+      >
+        {/* Curved hull & stern castle */}
+        <mesh position={[0, 0.35, 0]} scale={[1.15, 0.58, 2.55]} material={mats.darkWood} castShadow receiveShadow>
+          <cylinderGeometry args={[1.15, 0.72, 1.35, 12]} />
+        </mesh>
+        <mesh position={[0, 0.75, 0]} material={mats.plank} receiveShadow>
+          <boxGeometry args={[1.75, 0.12, 4.1]} />
+        </mesh>
+        <mesh position={[0, 1.15, -1.45]} material={mats.wood} castShadow>
+          <boxGeometry args={[1.55, 0.72, 1.15]} />
+        </mesh>
+        {/* Mast & square canvas merchant sail */}
+        <mesh position={[0, 2.65, 0.2]} material={mats.darkWood} castShadow>
+          <cylinderGeometry args={[0.08, 0.12, 4.1, 8]} />
+        </mesh>
+        <mesh position={[0, 3.85, 0.2]} rotation={[0, 0, Math.PI / 2]} material={mats.darkWood}>
+          <cylinderGeometry args={[0.06, 0.06, 2.4, 7]} />
+        </mesh>
+        <mesh position={[0, 2.95, 0.34]} material={mats.sail} castShadow>
+          <boxGeometry args={[2.15, 1.65, 0.08]} />
+        </mesh>
+        <mesh position={[0, 2.95, 0.4]} material={mats.banner}>
+          <boxGeometry args={[0.45, 1.1, 0.04]} />
+        </mesh>
+        {/* Deck cargo crates & bow lantern */}
+        <mesh position={[-0.38, 1.05, 0.6]} material={mats.wood} castShadow>
+          <boxGeometry args={[0.58, 0.48, 0.58]} />
+        </mesh>
+        <mesh position={[0.38, 1.05, 0.85]} material={mats.darkWood} castShadow>
+          <cylinderGeometry args={[0.24, 0.26, 0.56, 8]} />
+        </mesh>
+        <mesh position={[0, 1.45, 2.25]} material={mats.ember}>
+          <sphereGeometry args={[0.14, 8, 6]} />
+        </mesh>
+      </group>
+
+      {/* Gatehouse Merchant Wagon rolling up the southern forest road */}
+      <group
+        ref={caravanRef}
+        position={[0, CLEARING_HEIGHT, 61.8]}
+        onClick={(e) => {
+          e.stopPropagation()
+          setActivePanel('trade')
+        }}
+      >
+        {/* Wagon chassis */}
+        <mesh position={[0, 0.72, 0]} material={mats.plank} castShadow receiveShadow>
+          <boxGeometry args={[1.65, 0.24, 2.95]} />
+        </mesh>
+        {[-0.78, 0.78].map((wx) =>
+          [-1.05, 1.05].map((wz, wi) => (
+            <group
+              key={`${wx}-${wz}`}
+              position={[wx, 0.45, wz]}
+              ref={(el) => {
+                wheelRefs.current[(wx > 0 ? 2 : 0) + wi] = el
+              }}
+            >
+              <mesh rotation={[0, 0, Math.PI / 2]} material={mats.darkWood} castShadow>
+                <cylinderGeometry args={[0.44, 0.44, 0.14, 12]} />
+              </mesh>
+              <mesh rotation={[0, 0, Math.PI / 2]} material={mats.wood}>
+                <cylinderGeometry args={[0.26, 0.26, 0.16, 8]} />
+              </mesh>
+            </group>
+          ))
+        )}
+        {/* Arched canvas wagon canopy */}
+        <mesh position={[0, 1.68, 0]} rotation={[Math.PI / 2, 0, 0]} material={mats.sail} castShadow>
+          <cylinderGeometry args={[0.88, 0.88, 2.75, 12, 1, false, -Math.PI / 2, Math.PI]} />
+        </mesh>
+        <mesh position={[0, 1.28, 0]} material={mats.wood} castShadow>
+          <boxGeometry args={[1.6, 0.75, 2.75]} />
+        </mesh>
+        {/* Draft horse hitch ahead of wagon (-Z faces North toward Gatehouse) */}
+        <group position={[0, 0, -2.25]}>
+          <mesh position={[0, 0.96, 0]} scale={[0.85, 0.85, 1.6]} material={mats.darkWood} castShadow>
+            <boxGeometry args={[0.58, 0.62, 0.88]} />
+          </mesh>
+          <mesh position={[0, 1.26, -0.68]} rotation={[-0.45, 0, 0]} material={mats.darkWood} castShadow>
+            <boxGeometry args={[0.28, 0.65, 0.34]} />
+          </mesh>
+          {[-0.18, 0.18].map((lx) =>
+            [-0.42, 0.42].map((lz) => (
+              <mesh key={`${lx}-${lz}`} position={[lx, 0.4, lz]} material={mats.darkWood} castShadow>
+                <cylinderGeometry args={[0.06, 0.05, 0.8, 6]} />
+              </mesh>
+            ))
+          )}
+        </group>
+        {/* Caravan lantern */}
+        <mesh position={[0.78, 1.45, -1.35]} material={mats.ember}>
+          <sphereGeometry args={[0.12, 8, 6]} />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
+function NightTorchSystem() {
+  const timeOfDay = useStore((s) => s.timeOfDay)
+  const isNightOrDusk = timeOfDay > 17.2 || timeOfDay < 6.8
+  const lightsRef = useRef<Array<THREE.PointLight | null>>([])
+
+  const torchSpots: Array<[number, number, number]> = useMemo(
+    () => [
+      [0, 6.2, 24], // Central Plaza Monument
+      [0, 5.2, 41], // South Bridge North Gate
+      [0, 5.2, 50], // South Bridge Approach
+      [0, 6.4, 57.5], // Covered Gatehouse Archway
+      [-21, 5.0, 24], // West Bridge
+      [21, 5.0, 24], // East Bridge
+    ],
+    []
+  )
+
+  useFrame((state) => {
+    const t = state.clock.elapsedTime
+    const targetIntensity = isNightOrDusk ? 11.5 : 0
+    lightsRef.current.forEach((light, idx) => {
+      if (!light) return
+      const flicker = 0.88 + Math.sin(t * 7.8 + idx * 1.9) * 0.12
+      light.intensity = THREE.MathUtils.lerp(light.intensity, targetIntensity * flicker, 0.08)
+    })
+  })
+
+  if (!isNightOrDusk) return null
+  return (
+    <group name="night-torch-lights">
+      {torchSpots.map(([tx, ty, tz], idx) => (
+        <pointLight
+          key={idx}
+          ref={(el) => {
+            lightsRef.current[idx] = el
+          }}
+          position={[tx, ty, tz]}
+          color="#ff9c42"
+          intensity={10}
+          distance={22}
+          decay={2}
+        />
+      ))}
+    </group>
+  )
+}
+
 export function VillageLandmarks() {
   const seed = useStore((s) => s.seed)
   const tex = useMemo(() => getTextureLibrary(), [])
@@ -494,6 +710,8 @@ export function VillageLandmarks() {
       <PalisadeAndTowers mats={mats} />
       <RockyRiverbanks seed={seed} mats={mats} />
       <RiverPiersAndBoats mats={mats} />
+      <LiveMerchantTraders seed={seed} mats={mats} />
+      <NightTorchSystem />
       <WaterfallRapids />
     </group>
   )

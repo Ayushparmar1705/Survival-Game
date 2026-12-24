@@ -37,6 +37,7 @@ const ARCHER_MODEL = '/models/villager_archer.glb'
 const FEMALE_NAMES = new Set(['Maren', 'Edda', 'Hilda', 'Tamsin', 'Wren', 'Sigrid'])
 
 function pickMedievalModelUrl(villager: VillagerInfo): string {
+  if (villager.profession === 'guard') return GUARD_MODEL
   if (FEMALE_NAMES.has(villager.name) || villager.gender === 'Female') return PEASANT_GIRL_MODEL
   if (villager.profession === 'gatherer' || villager.profession === 'hunter' || villager.name === 'Astrid') {
     return ARCHER_MODEL
@@ -626,7 +627,19 @@ function VillagerActor({
       a.carrying = null
       a.returning = false
 
-      if (villager.profession === 'builder' && underConst) {
+      if (villager.profession === 'guard') {
+        // Patrol bridges, covered gatehouse, pasture perimeter & northern palisade towers
+        const patrolWaypoints: Array<[number, number]> = [
+          [0, 56.5],
+          [8.8, 57.5],
+          [0, 39.5],
+          [-16.5, 9.5],
+          [16.5, 9.5],
+          [0, 18.0],
+        ]
+        const [wx, wz] = patrolWaypoints[Math.floor(Math.random() * patrolWaypoints.length)]
+        planPathTo(wx + (Math.random() - 0.5) * 2.0, wz + (Math.random() - 0.5) * 1.8)
+      } else if (villager.profession === 'builder' && underConst) {
         planPathTo(underConst.x + 2.2, underConst.z + 2.6)
       } else if (villager.profession === 'woodcutter') {
         if (camp) {

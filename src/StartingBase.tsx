@@ -1193,6 +1193,55 @@ function GLBModel({
   return <primitive object={normalized} />
 }
 
+function BuildingEnhancements({
+  level,
+  condition,
+  width,
+  depth,
+  height,
+  mats,
+}: {
+  level: number
+  condition: number
+  width: number
+  depth: number
+  height: number
+  mats: BaseMats
+}) {
+  const damaged = condition < 75
+  return (
+    <group>
+      {/* Level 2+: Royal blue heraldic banner + stone reinforcement + warm wall lantern */}
+      {level >= 2 && (
+        <group>
+          <mesh position={[width * 0.36, Math.min(2.6, height * 0.55), depth * 0.5 + 0.08]} castShadow>
+            <boxGeometry args={[0.42, 0.95, 0.05]} />
+            <meshStandardMaterial color="#2b5482" roughness={0.78} />
+          </mesh>
+          <mesh position={[-width * 0.36, 0.95, depth * 0.5 + 0.08]} material={mats.ember}>
+            <sphereGeometry args={[0.14, 8, 6]} />
+          </mesh>
+        </group>
+      )}
+      {/* Level 3: Dual royal banner + gilded roof finial spire */}
+      {level >= 3 && (
+        <group>
+          <mesh position={[-width * 0.36, Math.min(2.6, height * 0.55), depth * 0.5 + 0.08]} castShadow>
+            <boxGeometry args={[0.42, 0.95, 0.05]} />
+            <meshStandardMaterial color="#8f362d" roughness={0.78} />
+          </mesh>
+          <mesh position={[0, height * 0.94, 0]} castShadow>
+            <octahedronGeometry args={[0.24, 0]} />
+            <meshStandardMaterial color="#e6be58" roughness={0.35} metalness={0.78} />
+          </mesh>
+        </group>
+      )}
+      {/* Visible structural smoke plume when building is damaged (< 75% condition) */}
+      {damaged && <SmokePlume position={[0, Math.max(1.4, height * 0.5), 0]} />}
+    </group>
+  )
+}
+
 function renderStructure(
   b: PlacedBuilding,
   mats: BaseMats,
@@ -1481,6 +1530,16 @@ export function StartingBase() {
             }}
           >
             {renderStructure(b, mats, hasBarnGLB, hasHouseGLB, hasShackGLB, hasWellGLB)}
+            {(b.constructionProgress ?? 1) >= 1 && (
+              <BuildingEnhancements
+                level={b.level ?? 1}
+                condition={b.condition ?? 100}
+                width={BUILDING_FOOTPRINTS[b.type].halfW * 2}
+                depth={BUILDING_FOOTPRINTS[b.type].halfD * 2}
+                height={BUILDING_FOOTPRINTS[b.type].height}
+                mats={mats}
+              />
+            )}
           </group>
         )
       })}

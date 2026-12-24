@@ -102,17 +102,69 @@ export type Profession =
   | 'blacksmith'
   | 'carpenter'
   | 'merchant'
+  | 'guard'
 
 export type ActivePanel =
   | 'overview'
   | 'professions'
   | 'farming'
   | 'economy'
+  | 'trade'
   | 'events'
   | 'weather'
   | 'tutorial'
   | 'settings'
   | null
+
+export type TradeResourceKey =
+  | 'wood'
+  | 'stone'
+  | 'firewood'
+  | 'tools'
+  | 'clothes'
+  | 'wheat'
+  | 'bread'
+  | 'meat'
+  | 'fish'
+  | 'veg'
+  | 'fruit'
+  | 'herbs'
+
+export interface TradeItemDef {
+  label: string
+  buyGold: number
+  sellGold: number
+  batch: number
+}
+
+export const TRADE_PRICES: Record<TradeResourceKey, TradeItemDef> = {
+  wood: { label: 'Timber Logs', buyGold: 14, sellGold: 9, batch: 10 },
+  stone: { label: 'Cut Stone', buyGold: 18, sellGold: 11, batch: 10 },
+  firewood: { label: 'Firewood', buyGold: 12, sellGold: 8, batch: 10 },
+  tools: { label: 'Iron Tools', buyGold: 34, sellGold: 22, batch: 5 },
+  clothes: { label: 'Warm Clothes', buyGold: 30, sellGold: 20, batch: 5 },
+  wheat: { label: 'Wheat Grain', buyGold: 15, sellGold: 9, batch: 10 },
+  bread: { label: 'Fresh Bread', buyGold: 20, sellGold: 13, batch: 10 },
+  meat: { label: 'Smoked Meat', buyGold: 22, sellGold: 14, batch: 10 },
+  fish: { label: 'Salted Fish', buyGold: 16, sellGold: 10, batch: 10 },
+  veg: { label: 'Vegetables', buyGold: 14, sellGold: 9, batch: 10 },
+  fruit: { label: 'Orchard Fruit', buyGold: 16, sellGold: 10, batch: 10 },
+  herbs: { label: 'Medicinal Herbs', buyGold: 24, sellGold: 15, batch: 5 },
+}
+
+export type TradeTraderKind = 'boat' | 'caravan'
+
+export interface MerchantVisitState {
+  active: boolean
+  kind: TradeTraderKind
+  name: string
+  arrivedDay: number
+  hoursRemaining: number
+  totalStayHours: number
+  cooldownHours: number
+  discountItem: TradeResourceKey
+  demandItem: TradeResourceKey
+}
 
 export interface ResourceStock {
   wood: number
@@ -709,21 +761,21 @@ const INITIAL_VILLAGERS: VillagerInfo[] = [
     gender: 'Male',
     age: 35,
     ageGroup: 'Adult',
-    profession: 'laborer',
+    profession: 'guard',
     tunicColor: '#6e493d',
     hoodColor: '#3b2822',
     hairColor: '#2b241e',
     heightScale: 1.05,
-    health: 92,
-    hunger: 88,
-    energy: 86,
-    warmth: 88,
-    happiness: 87,
-    nutrition: 85,
+    health: 95,
+    hunger: 90,
+    energy: 89,
+    warmth: 91,
+    happiness: 90,
+    nutrition: 88,
     sick: false,
-    productivity: 0.98,
+    productivity: 1.04,
     homeId: 'shack-west',
-    task: 'Hauling settlement supplies',
+    task: 'Patrolling gates & bridges',
     x: 1.4,
     z: 28.4,
   },
@@ -994,6 +1046,7 @@ export interface GameState {
   storageCapacity: number
   rates: ResourceRates
   wildlife: WildlifePopulation
+  tradeState: MerchantVisitState
   morale: number
   healthAvg: number
   housingCapacity: number
@@ -1014,6 +1067,9 @@ export interface GameState {
   setFieldCropType: (id: string, cropType: CropType) => void
   setOrchardType: (id: string, orchardType: OrchardType) => void
   setPastureLivestockType: (id: string, livestockType: LivestockType) => void
+  tradeBuy: (item: TradeResourceKey) => boolean
+  tradeSell: (item: TradeResourceKey) => boolean
+  summonMerchant: () => boolean
   addResource: (key: keyof ResourceStock, amount: number) => void
   reassignProfession: (from: Profession, to: Profession) => void
   assignVillagerProfession: (villagerId: string, to: Profession) => void
@@ -1093,6 +1149,25 @@ const initialTut = buildTutorialSteps(
   savedSnapshot?.tutorialCompletedIds ?? []
 )
 
+const TRADE_KEYS = Object.keys(TRADE_PRICES) as TradeResourceKey[]
+
+function createMerchantVisit(kind: TradeTraderKind, day: number): MerchantVisitState {
+  const discountItem = TRADE_KEYS[Math.floor(Math.random() * TRADE_KEYS.length)]
+  let demandItem = TRADE_KEYS[(TRADE_KEYS.indexOf(discountItem) + 4) % TRADE_KEYS.length]
+  if (demandItem === discountItem) demandItem = 'tools'
+  return {
+    active: true,
+    kind,
+    name: kind === 'boat' ? 'Captain Thorne — River Cog' : 'Master Aldous — Gate Caravan',
+    arrivedDay: day,
+    hoursRemaining: 14,
+    totalStayHours: 14,
+    cooldownHours: 0,
+    discountItem,
+    demandItem,
+  }
+}
+
 export const useStore = create<GameState>((set, get) => ({
   settlementName: savedSnapshot?.settlementName ?? 'Alderhaven',
   setSettlementName: (name) => set({ settlementName: name.trim() || 'Alderhaven' }),
@@ -1137,6 +1212,7 @@ export const useStore = create<GameState>((set, get) => ({
       buildings: INITIAL_BUILDINGS.map((b) => ({ ...b })),
       villagers: INITIAL_VILLAGERS.map((v) => ({ ...v })),
       wildlife: { deer: 12, rabbits: 18, wolves: 4, foxes: 6, birds: 16, fish: 26 },
+      tradeState: createMerchantVisit('boat', 1),
       morale: 92,
       healthAvg: 96,
       selectedEntity: null,
@@ -1483,6 +1559,7 @@ export const useStore = create<GameState>((set, get) => ({
     birds: 16,
     fish: 26,
   },
+  tradeState: createMerchantVisit('boat', savedSnapshot?.day ?? 1),
   morale: 92,
   healthAvg: 96,
   housingCapacity: computeHousingCapacity(initialBuildings),
@@ -1695,6 +1772,82 @@ export const useStore = create<GameState>((set, get) => ({
       ),
     })),
 
+  tradeBuy: (item) => {
+    const s = get()
+    if (!s.tradeState.active) {
+      s.logEvent('No merchant is currently docked or camped at the gatehouse.', 'warn')
+      return false
+    }
+    const def = TRADE_PRICES[item]
+    const costGold =
+      s.tradeState.discountItem === item ? Math.max(4, Math.round(def.buyGold * 0.75)) : def.buyGold
+    if (s.resources.gold < costGold) {
+      s.logEvent(`Need ${costGold} Gold to buy ${def.batch} ${def.label}.`, 'warn')
+      return false
+    }
+    const nextRes = { ...s.resources, gold: s.resources.gold - costGold }
+    nextRes[item] = Math.min(s.storageCapacity, nextRes[item] + def.batch)
+    if (item === 'wood') nextRes.logs = nextRes.wood
+    if (item === 'bread' || item === 'meat' || item === 'fish' || item === 'veg' || item === 'fruit') {
+      nextRes.food = computeTotalFood(nextRes)
+    }
+    set({ resources: nextRes })
+    s.logEvent(`Bought ${def.batch} ${def.label} for ${costGold}G.`, 'good')
+    audioSystem.playSuccessChime()
+    return true
+  },
+
+  tradeSell: (item) => {
+    const s = get()
+    if (!s.tradeState.active) {
+      s.logEvent('No merchant is currently available to trade.', 'warn')
+      return false
+    }
+    const def = TRADE_PRICES[item]
+    if (s.resources[item] < def.batch) {
+      s.logEvent(`Need at least ${def.batch} ${def.label} to sell.`, 'warn')
+      return false
+    }
+    const merchantBonus =
+      1 +
+      Math.min(
+        0.4,
+        s.villagers.filter((v) => v.profession === 'merchant').length * 0.1 +
+          s.buildings.filter((b) => b.type === 'marketplace' && (b.constructionProgress ?? 1) >= 1).length * 0.08
+      )
+    const demandBonus = s.tradeState.demandItem === item ? 1.35 : 1.0
+    const earnedGold = Math.round(def.sellGold * merchantBonus * demandBonus)
+
+    const nextRes = { ...s.resources, gold: s.resources.gold + earnedGold }
+    nextRes[item] = Math.max(0, nextRes[item] - def.batch)
+    if (item === 'wood') nextRes.logs = nextRes.wood
+    if (item === 'bread' || item === 'meat' || item === 'fish' || item === 'veg' || item === 'fruit') {
+      nextRes.food = computeTotalFood(nextRes)
+    }
+    set({ resources: nextRes })
+    s.logEvent(`Sold ${def.batch} ${def.label} for +${earnedGold}G.`, 'good')
+    audioSystem.playSuccessChime()
+    return true
+  },
+
+  summonMerchant: () => {
+    const s = get()
+    if (s.tradeState.active) return true
+    if (s.resources.gold < 5) {
+      s.logEvent('Need 5 Gold to dispatch a trade courier.', 'warn')
+      return false
+    }
+    const nextKind: TradeTraderKind = s.tradeState.kind === 'boat' ? 'caravan' : 'boat'
+    const visit = createMerchantVisit(nextKind, s.day)
+    set({
+      resources: { ...s.resources, gold: s.resources.gold - 5 },
+      tradeState: visit,
+    })
+    s.logEvent(`${visit.name} arrived!`, 'good')
+    audioSystem.playSuccessChime()
+    return true
+  },
+
   addResource: (key, amount) =>
     set((s) => {
       const cap = key === 'gold' ? 99999 : s.storageCapacity
@@ -1768,6 +1921,45 @@ export const useStore = create<GameState>((set, get) => ({
 
     const season = SEASONS[seasonIndex]
     const ws = { ...s.weatherState }
+    let tradeState = { ...s.tradeState }
+    if (tradeState.active) {
+      tradeState.hoursRemaining -= dh
+      if (tradeState.hoursRemaining <= 0) {
+        tradeState = {
+          ...tradeState,
+          active: false,
+          hoursRemaining: 0,
+          cooldownHours: 8,
+        }
+        events = [
+          {
+            id: nextEventId++,
+            day,
+            season,
+            text: `${tradeState.name} departed with goods.`,
+            tone: 'info',
+          },
+          ...events.slice(0, 24),
+        ]
+      }
+    } else {
+      tradeState.cooldownHours -= dh
+      if (tradeState.cooldownHours <= 0) {
+        const nextKind: TradeTraderKind = tradeState.kind === 'boat' ? 'caravan' : 'boat'
+        tradeState = createMerchantVisit(nextKind, day)
+        events = [
+          {
+            id: nextEventId++,
+            day,
+            season,
+            text: `${tradeState.name} arrived at ${nextKind === 'boat' ? 'the SE River Piers' : 'the South Gatehouse'}!`,
+            tone: 'good',
+          },
+          ...events.slice(0, 24),
+        ]
+        audioSystem.playSuccessChime()
+      }
+    }
 
     if (seasonJustChanged) {
       ws.forecast = rebuildForecastForSeason(season, ws.weather)
@@ -1954,21 +2146,28 @@ export const useStore = create<GameState>((set, get) => ({
       }
     }
 
-    // Builders & Laborers advance under-construction buildings
+    // Builders & Laborers advance under-construction buildings and gradually mend worn roofs
     const buildersCount = s.villagers.filter((v) => v.profession === 'builder').length
     const laborersCount = s.villagers.filter((v) => v.profession === 'laborer' && v.ageGroup !== 'Child').length
+    const guardsCount = s.villagers.filter((v) => v.profession === 'guard' && v.ageGroup !== 'Child').length
     const buildPower = (buildersCount * 1.4 + laborersCount * 0.45 + 0.35) * 0.14 * dh
     buildings = buildings.map((b) => {
       const prog = b.constructionProgress ?? 1
-      if (prog >= 1) return b
-      const nextProg = Math.min(1, prog + buildPower)
-      if (nextProg >= 1) {
-        events = [
-          { id: nextEventId++, day, season, text: `Completed construction of ${b.name}!`, tone: 'good' },
-          ...events.slice(0, 24),
-        ]
+      if (prog < 1) {
+        const nextProg = Math.min(1, prog + buildPower)
+        if (nextProg >= 1) {
+          events = [
+            { id: nextEventId++, day, season, text: `Completed construction of ${b.name}!`, tone: 'good' },
+            ...events.slice(0, 24),
+          ]
+          audioSystem.playSuccessChime()
+        }
+        return { ...b, constructionProgress: nextProg }
       }
-      return { ...b, constructionProgress: nextProg }
+      if ((b.condition ?? 100) < 100 && buildersCount > 0 && s.resources.wood > 4) {
+        return { ...b, condition: Math.min(100, (b.condition ?? 100) + buildersCount * 0.35 * dh) }
+      }
+      return b
     })
 
     // Farming: Crop Fields (6 varieties) & Fruit Orchards (3 varieties) + Windmill boost
@@ -2128,13 +2327,56 @@ export const useStore = create<GameState>((set, get) => ({
     }
     res.food = computeTotalFood(res)
 
-    // Wildlife ecosystem dynamics (hunting reduces population; natural reproduction restores it)
+    // Wildlife ecosystem dynamics & Winter/Night Wolf Pack Raids
     const wildlife = { ...s.wildlife }
     const huntPressure = (profProd('hunter') + countActive('hunting_lodge') * 0.8) * 0.08 * dh
     const fishPressure = (profProd('fisherman') + countActive('fishing_hut') * 0.8) * 0.1 * dh
     wildlife.deer = clamp(wildlife.deer - huntPressure + (season === 'Spring' ? 0.14 : 0.06) * dh, 2, 20)
     wildlife.rabbits = clamp(wildlife.rabbits - huntPressure * 1.2 + 0.18 * dh, 4, 30)
     wildlife.fish = clamp(wildlife.fish - fishPressure + 0.2 * dh, 6, 40)
+    wildlife.wolves = clamp(wildlife.wolves + (season === 'Winter' ? 0.04 : 0.015) * dh, 1, 9)
+
+    const isNightOrFrost = season === 'Winter' || timeOfDay > 19.5 || timeOfDay < 5.5
+    if (s.difficulty !== 'peaceful' && isNightOrFrost && wildlife.wolves >= 2 && Math.random() < 0.018 * dh) {
+      if (guardsCount > 0) {
+        wildlife.wolves = Math.max(1, wildlife.wolves - 1)
+        res.meat = clamp(res.meat + 4, 0, cap)
+        events = [
+          {
+            id: nextEventId++,
+            day,
+            season,
+            text: `Town Guards repelled a prowling wolf pack near the gatehouse (+4 Meat)!`,
+            tone: 'good',
+          },
+          ...events.slice(0, 24),
+        ]
+      } else {
+        const targetP = buildings.find((b) => b.type === 'pasture' || b.type === 'shack')
+        if (targetP) {
+          buildings = buildings.map((b) =>
+            b.id === targetP.id
+              ? {
+                  ...b,
+                  condition: Math.max(45, (b.condition ?? 100) - 8),
+                  livestockCount: b.type === 'pasture' ? Math.max(1, (b.livestockCount ?? 4) - 1) : b.livestockCount,
+                }
+              : b
+          )
+        }
+        events = [
+          {
+            id: nextEventId++,
+            day,
+            season,
+            text: `Wolves raided the unguarded outskirts! Assign a Town Guard to protect pastures.`,
+            tone: 'warn',
+          },
+          ...events.slice(0, 24),
+        ]
+        audioSystem.playAlertWarn()
+      }
+    }
 
     // Villager Survival, Sickness, Aging & Family Growth
     const hasMedical = countActive('medical_hut') > 0 && res.herbs > 0.5
@@ -2283,6 +2525,7 @@ export const useStore = create<GameState>((set, get) => ({
       buildings,
       villagers: survivors,
       wildlife,
+      tradeState,
       healthAvg: avgHealth,
       morale: avgMorale,
       housingCapacity: housingCap,

@@ -222,6 +222,9 @@ function DisasterEffects() {
   const activeDisaster = useStore((s) => s.weatherState.activeDisaster)
   const simSpeed = useStore((s) => s.simSpeed)
   const tornadoRef = useRef<THREE.Group>(null)
+  const fireRef = useRef<THREE.Group>(null)
+  const fireLightRef = useRef<THREE.PointLight>(null)
+  const lightningLightRef = useRef<THREE.PointLight>(null)
   const { camera } = useThree()
 
   useFrame((state) => {
@@ -234,6 +237,20 @@ function DisasterEffects() {
     } else if (activeDisaster.type === 'earthquake') {
       camera.position.x += Math.sin(t * 42) * 0.08
       camera.position.y += Math.cos(t * 37) * 0.05
+    } else if (activeDisaster.type === 'forest_fire') {
+      if (fireRef.current) {
+        fireRef.current.children.forEach((ch, idx) => {
+          if (ch instanceof THREE.Mesh) {
+            const s = 0.85 + Math.sin(t * 8.5 + idx * 1.8) * 0.25
+            ch.scale.set(1, s, 1)
+          }
+        })
+      }
+      if (fireLightRef.current) {
+        fireLightRef.current.intensity = 22 + Math.sin(t * 12.0) * 6
+      }
+    } else if (activeDisaster.type === 'lightning' && lightningLightRef.current) {
+      lightningLightRef.current.intensity = 28 + Math.sin(t * 36) * 14
     }
   })
 
@@ -247,41 +264,58 @@ function DisasterEffects() {
             <meshStandardMaterial
               color="#7a8086"
               transparent
-              opacity={0.36 - i * 0.04}
+              opacity={0.38 - i * 0.04}
               side={THREE.DoubleSide}
               depthWrite={false}
             />
           </mesh>
         ))}
+        {/* Swirling timber & dirt debris */}
+        {[0, 1, 2, 3, 4, 5].map((i) => {
+          const ang = (i / 6) * Math.PI * 2
+          return (
+            <mesh key={`deb-${i}`} position={[Math.cos(ang) * 3.2, 2.2 + i * 1.4, Math.sin(ang) * 3.2]} rotation={[i, ang, 0]}>
+              <boxGeometry args={[0.45, 0.25, 0.7]} />
+              <meshStandardMaterial color="#6e563e" roughness={0.9} />
+            </mesh>
+          )
+        })}
       </group>
     )
   }
   if (activeDisaster.type === 'lightning') {
     return (
-      <mesh position={[activeDisaster.x, 18, activeDisaster.z]}>
-        <cylinderGeometry args={[0.14, 0.35, 34, 6]} />
-        <meshBasicMaterial color="#e8f3ff" transparent opacity={0.85} />
-      </mesh>
+      <group position={[activeDisaster.x, 0, activeDisaster.z]}>
+        <mesh position={[0, 18, 0]}>
+          <cylinderGeometry args={[0.14, 0.35, 34, 6]} />
+          <meshBasicMaterial color="#e8f3ff" transparent opacity={0.88} />
+        </mesh>
+        <mesh position={[0, 3.4, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <ringGeometry args={[1.2, 3.6, 20]} />
+          <meshBasicMaterial color="#b8dcff" transparent opacity={0.62} side={THREE.DoubleSide} depthWrite={false} />
+        </mesh>
+        <pointLight ref={lightningLightRef} position={[0, 8, 0]} color="#d4eaff" intensity={30} distance={48} />
+      </group>
     )
   }
   if (activeDisaster.type === 'forest_fire') {
     return (
-      <group position={[activeDisaster.x, 4, activeDisaster.z]}>
-        {[-2.2, 0, 2.1].map((ox, i) => (
-          <mesh key={i} position={[ox, 1.8 + i * 0.4, (i - 1) * 1.4]}>
-            <coneGeometry args={[1.4, 4.2, 7]} />
-            <meshBasicMaterial color="#ff6c1a" transparent opacity={0.8} />
+      <group ref={fireRef} position={[activeDisaster.x, 3.4, activeDisaster.z]}>
+        {[-2.2, -0.8, 0.6, 2.1].map((ox, i) => (
+          <mesh key={i} position={[ox, 1.8 + (i % 2) * 0.45, (i - 1.5) * 1.1]}>
+            <coneGeometry args={[1.3, 4.4, 7]} />
+            <meshBasicMaterial color={i % 2 === 0 ? '#ff6c1a' : '#ffaa2b'} transparent opacity={0.82} />
           </mesh>
         ))}
-        <pointLight position={[0, 4, 0]} color="#ff7224" intensity={24} distance={28} />
+        <pointLight ref={fireLightRef} position={[0, 4.5, 0]} color="#ff7224" intensity={24} distance={34} />
       </group>
     )
   }
   if (activeDisaster.type === 'flood') {
     return (
-      <mesh position={[0, 0.42, 42]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[130, 60]} />
-        <meshStandardMaterial color="#3c6b78" transparent opacity={0.45} roughness={0.2} metalness={0.35} />
+      <mesh position={[0, 0.52, 42]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[130, 62]} />
+        <meshStandardMaterial color="#2a6878" transparent opacity={0.48} roughness={0.18} metalness={0.4} />
       </mesh>
     )
   }

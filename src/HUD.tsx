@@ -56,6 +56,7 @@ import {
   Landmark,
   Pickaxe,
   ShieldAlert,
+  Ship,
   Volume2,
   VolumeX,
 } from 'lucide-react'
@@ -72,8 +73,10 @@ import {
   LivestockType,
   OrchardType,
   Profession,
+  TRADE_PRICES,
   TerraformMode,
   ToolCategory,
+  TradeResourceKey,
   WeatherType,
   listSaveSlots,
   useStore,
@@ -101,6 +104,7 @@ const PROFESSIONS: Array<{ id: Profession; label: string }> = [
   { id: 'blacksmith', label: 'Blacksmith' },
   { id: 'carpenter', label: 'Carpenter' },
   { id: 'merchant', label: 'Merchant' },
+  { id: 'guard', label: 'Town Guard' },
 ]
 
 const PANEL_STYLE: React.CSSProperties = {
@@ -323,6 +327,10 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
   const rates = useStore((s) => s.rates)
   const wildlife = useStore((s) => s.wildlife)
   const huntWildlife = useStore((s) => s.huntWildlife)
+  const tradeState = useStore((s) => s.tradeState)
+  const tradeBuy = useStore((s) => s.tradeBuy)
+  const tradeSell = useStore((s) => s.tradeSell)
+  const summonMerchant = useStore((s) => s.summonMerchant)
   const buildings = useStore((s) => s.buildings)
   const villagers = useStore((s) => s.villagers)
   const morale = useStore((s) => s.morale)
@@ -587,6 +595,7 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               { id: 'professions', label: 'Population', icon: <Users size={14} color="#e6c47e" /> },
               { id: 'farming', label: 'Farming', icon: <Sprout size={14} color="#9bc46a" /> },
               { id: 'economy', label: 'Economy', icon: <BarChart3 size={14} color="#d9b266" /> },
+              { id: 'trade', label: tradeState.active ? 'Trade •' : 'Trade', icon: <Ship size={14} color={tradeState.active ? '#8cd66e' : '#b8a888'} /> },
               { id: 'weather', label: 'Weather', icon: <Wind size={14} color="#8ab9d6" /> },
               { id: 'tutorial', label: `Guide (${tutDoneCount}/${tutorialSteps.length})`, icon: <BookOpen size={14} color="#e8be6c" /> },
               { id: 'settings', label: 'Save / Opts', icon: <Settings size={14} color="#c4b89c" /> },
@@ -1003,6 +1012,117 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
             <div>Clothes: <strong>{Math.floor(resources.clothes)}</strong></div>
             <div>Firewood: <strong>{Math.floor(resources.firewood)}</strong></div>
           </div>
+        </div>
+      )}
+
+      {/* ================= ROYAL TRADE POST (BOATS & GATE CARAVANS) ================= */}
+      {activePanel === 'trade' && (
+        <div
+          style={{
+            ...PANEL_STYLE,
+            position: 'fixed',
+            top: 62,
+            left: 128,
+            width: 344,
+            maxHeight: 470,
+            overflowY: 'auto',
+            padding: 12,
+            pointerEvents: 'auto',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+            <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4' }}>
+              River Piers & Gatehouse Trade
+            </span>
+            <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
+              <X size={11} />
+            </button>
+          </div>
+
+          {tradeState.active ? (
+            <>
+              <div style={{ background: 'rgba(134, 201, 73, 0.1)', border: '1px solid rgba(134, 201, 73, 0.35)', borderRadius: 4, padding: 7, marginBottom: 8, fontSize: 10.5 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 600, color: '#d7f0b8' }}>
+                  <span>{tradeState.name}</span>
+                  <span>{Math.max(1, Math.ceil(tradeState.hoursRemaining))}h left</span>
+                </div>
+                <div style={{ color: '#c8b99c', marginTop: 3 }}>
+                  Bargain (-25% Buy): <strong>{TRADE_PRICES[tradeState.discountItem].label}</strong>
+                  <br />
+                  High Demand (+35% Sell): <strong style={{ color: '#f0cf7b' }}>{TRADE_PRICES[tradeState.demandItem].label}</strong>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#d9c6a3', marginBottom: 6 }}>
+                <span>Treasury: <strong style={{ color: '#f0cf7b' }}>{Math.floor(resources.gold)}G</strong></span>
+                <span>Storage: <strong>{Math.floor(resources.wood)}W / {storageCapacity} cap</strong></span>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                {(Object.keys(TRADE_PRICES) as TradeResourceKey[]).map((key) => {
+                  const def = TRADE_PRICES[key]
+                  const isDiscount = tradeState.discountItem === key
+                  const isDemand = tradeState.demandItem === key
+                  const buyPrice = isDiscount ? Math.max(4, Math.round(def.buyGold * 0.75)) : def.buyGold
+                  const sellPrice = Math.round(def.sellGold * (isDemand ? 1.35 : 1.0))
+                  const stock = Math.floor(resources[key])
+                  return (
+                    <div
+                      key={key}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        background: 'rgba(255,255,255,0.035)',
+                        padding: '4px 6px',
+                        borderRadius: 4,
+                        fontSize: 10,
+                      }}
+                    >
+                      <div>
+                        <strong style={{ color: isDemand ? '#f0cf7b' : isDiscount ? '#9ed46e' : '#f2e6cc' }}>
+                          {def.label}
+                        </strong>
+                        <span style={{ color: '#a89a80', marginLeft: 5 }}>({stock})</span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 4 }}>
+                        <button
+                          className="hud-btn"
+                          style={{ padding: '2px 6px', fontSize: 9.5 }}
+                          disabled={resources.gold < buyPrice}
+                          onClick={() => tradeBuy(key)}
+                          title={`Buy ${def.batch} for ${buyPrice}G`}
+                        >
+                          +{def.batch} ({buyPrice}G)
+                        </button>
+                        <button
+                          className="hud-btn"
+                          style={{ padding: '2px 6px', fontSize: 9.5 }}
+                          disabled={stock < def.batch}
+                          onClick={() => tradeSell(key)}
+                          title={`Sell ${def.batch} for +${sellPrice}G`}
+                        >
+                          -{def.batch} (+{sellPrice}G)
+                        </button>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </>
+          ) : (
+            <div style={{ fontSize: 11, color: '#c8b99c', lineHeight: 1.45 }}>
+              Next merchant expedition arrives in <strong>{Math.max(1, Math.ceil(tradeState.cooldownHours))}h</strong>.
+              <button
+                className="hud-btn active"
+                style={{ width: '100%', marginTop: 10 }}
+                disabled={resources.gold < 5}
+                onClick={summonMerchant}
+              >
+                <Ship size={13} /> Dispatch Trade Courier (5G)
+              </button>
+            </div>
+          )}
         </div>
       )}
 
