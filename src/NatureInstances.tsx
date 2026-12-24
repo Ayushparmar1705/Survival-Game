@@ -256,8 +256,10 @@ export function NatureInstances() {
       const side = i % 2 === 0 ? -1 : 1
       const rx = side * (6.2 + rng() * 11.5)
       const rz = 60 + rng() * 26
-      if (Math.abs(rx - -6.8) < 4.5 && Math.abs(rz - 67.5) < 4.5) continue
-      if (Math.abs(rx - 5.4) < 3.0 && Math.abs(rz - 69.5) < 3.0) continue
+      if (Math.abs(rx - -6.0) < 4.5 && Math.abs(rz - 66.8) < 4.5) continue
+      if (Math.abs(rx - 4.8) < 3.2 && Math.abs(rz - 68.5) < 3.2) continue
+      if (Math.abs(rx - 8.8) < 4.8 && Math.abs(rz - 53.8) < 4.2) continue
+      if (Math.abs(rx - 16.4) < 3.8 && Math.abs(rz - 53.2) < 3.6) continue
       const ry = getTerrainHeight(rx, rz, seed)
       if (ry < 2.2) continue
       const s = 0.85 + rng() * 0.55

@@ -1,5 +1,11 @@
 import { create } from 'zustand'
 import { audioSystem } from './systems/AudioSystem'
+import {
+  GraphicsQuality,
+  normalizeGraphicsQuality,
+  persistGraphicsQuality,
+  readSavedGraphicsQuality,
+} from './systems/graphicsConfig'
 import { clamp } from './systems/noise'
 import { BuildingType, navigationGrid } from './navigationGrid'
 import {
@@ -26,7 +32,49 @@ export type CameraMode = 'rts' | 'fp'
 export type Weather = WeatherType
 export type TimePreset = 'morning' | 'noon' | 'dusk'
 export type DifficultyLevel = 'peaceful' | 'balanced' | 'harsh'
-export type GraphicsQuality = 'low' | 'medium' | 'high'
+export type { GraphicsQuality }
+
+export type LivestockType = 'sheep' | 'cattle' | 'pigs'
+
+export interface LivestockDef {
+  type: LivestockType
+  label: string
+  meatRate: number
+  woolClothesRate: number
+  baseHeadCount: number
+  maxHeadCount: number
+  winterHayCost: number
+}
+
+export const LIVESTOCK_DEFS: Record<LivestockType, LivestockDef> = {
+  sheep: {
+    type: 'sheep',
+    label: 'Wool Sheep',
+    meatRate: 0.55,
+    woolClothesRate: 0.45,
+    baseHeadCount: 4,
+    maxHeadCount: 8,
+    winterHayCost: 0.14,
+  },
+  cattle: {
+    type: 'cattle',
+    label: 'Dairy & Beef Cattle',
+    meatRate: 0.92,
+    woolClothesRate: 0.18,
+    baseHeadCount: 3,
+    maxHeadCount: 6,
+    winterHayCost: 0.22,
+  },
+  pigs: {
+    type: 'pigs',
+    label: 'Herd Pigs',
+    meatRate: 1.05,
+    woolClothesRate: 0.0,
+    baseHeadCount: 5,
+    maxHeadCount: 9,
+    winterHayCost: 0.16,
+  },
+}
 
 export type ToolCategory =
   | 'select'
@@ -204,6 +252,14 @@ export const BUILDING_DEFS: Record<BuildableType, BuildingDef> = {
     description: 'Cultivated apple, pear, or berry groves yielding seasonal fruit.',
     professionHint: 'farmer',
   },
+  pasture: {
+    type: 'pasture',
+    name: 'Animal Pasture',
+    category: 'food',
+    cost: { wood: 26, stone: 4 },
+    description: 'Fenced livestock meadow raising sheep, cattle, or pigs for meat and warm wool.',
+    professionHint: 'farmer',
+  },
   bakery: {
     type: 'bakery',
     name: 'Bakery',
@@ -316,6 +372,8 @@ export interface PlacedBuilding {
   cropGrowth?: number
   cropType?: CropType
   orchardType?: OrchardType
+  livestockType?: LivestockType
+  livestockCount?: number
   cropHealth?: number
   condition?: number // 0..100
 }
@@ -512,11 +570,26 @@ const INITIAL_BUILDINGS: PlacedBuilding[] = [
     type: 'shack',
     name: 'Southern Farmstead',
     description: 'Settler farmstead overlooking the southern crop field and forest road.',
-    x: 11.8,
-    z: 52.8,
+    x: 16.4,
+    z: 53.2,
     rotation: Math.PI,
     level: 1,
     constructionProgress: 1,
+    condition: 100,
+  },
+  {
+    id: 'pasture-1',
+    type: 'pasture',
+    name: 'Southern Sheep Pasture',
+    description: 'Fenced livestock meadow raising wool sheep beside the southern farmstead.',
+    x: 8.8,
+    z: 53.8,
+    rotation: 0,
+    level: 1,
+    constructionProgress: 1,
+    livestockType: 'sheep',
+    livestockCount: 4,
+    cropHealth: 100,
     condition: 100,
   },
   {
@@ -940,6 +1013,7 @@ export interface GameState {
   demolishBuilding: (id: string) => void
   setFieldCropType: (id: string, cropType: CropType) => void
   setOrchardType: (id: string, orchardType: OrchardType) => void
+  setPastureLivestockType: (id: string, livestockType: LivestockType) => void
   addResource: (key: keyof ResourceStock, amount: number) => void
   reassignProfession: (from: Profession, to: Profession) => void
   assignVillagerProfession: (villagerId: string, to: Profession) => void
@@ -1025,8 +1099,12 @@ export const useStore = create<GameState>((set, get) => ({
   seed: savedSnapshot?.seed ?? 2026,
   difficulty: savedSnapshot?.difficulty ?? 'balanced',
   setDifficulty: (difficulty) => set({ difficulty }),
-  graphicsQuality: savedSnapshot?.graphicsQuality ?? 'high',
-  setGraphicsQuality: (graphicsQuality) => set({ graphicsQuality }),
+  graphicsQuality: readSavedGraphicsQuality(),
+  setGraphicsQuality: (rawQuality) => {
+    const graphicsQuality = normalizeGraphicsQuality(rawQuality)
+    persistGraphicsQuality(graphicsQuality)
+    set({ graphicsQuality })
+  },
   autoSaveEnabled: true,
   setAutoSaveEnabled: (autoSaveEnabled) => set({ autoSaveEnabled }),
 
@@ -1363,7 +1441,7 @@ export const useStore = create<GameState>((set, get) => ({
       settlementName: snap.settlementName ?? s.settlementName,
       seed: snap.seed ?? s.seed,
       difficulty: snap.difficulty ?? s.difficulty,
-      graphicsQuality: snap.graphicsQuality ?? s.graphicsQuality,
+      graphicsQuality: readSavedGraphicsQuality(),
       year: snap.year ?? s.year,
       seasonIndex: snap.seasonIndex ?? s.seasonIndex,
       season: snap.season ?? s.season,
@@ -1449,11 +1527,14 @@ export const useStore = create<GameState>((set, get) => ({
     const id = `${type}-${++nextBuildingId}`
     const cropTypes: CropType[] = ['wheat', 'barley', 'carrots', 'cabbage', 'potatoes', 'beans']
     const orchardTypes: OrchardType[] = ['apple', 'pear', 'berry']
+    const livestockTypes: LivestockType[] = ['sheep', 'cattle', 'pigs']
     const fieldCount = state.buildings.filter((b) => b.type === 'field').length
     const orchardCount = state.buildings.filter((b) => b.type === 'orchard').length
+    const pastureCount = state.buildings.filter((b) => b.type === 'pasture').length
 
     // Infrastructure/farms finish immediately; major buildings construct via Builders/Laborers (starts at 0.35)
-    const instant = type === 'field' || type === 'campfire' || type === 'woodpile'
+    const instant = type === 'field' || type === 'campfire' || type === 'woodpile' || type === 'pasture'
+    const chosenLivestock = type === 'pasture' ? livestockTypes[pastureCount % livestockTypes.length] : undefined
     const newB: PlacedBuilding = {
       id,
       type,
@@ -1467,7 +1548,9 @@ export const useStore = create<GameState>((set, get) => ({
       cropGrowth: type === 'field' || type === 'orchard' ? 0.12 : undefined,
       cropType: type === 'field' ? cropTypes[fieldCount % cropTypes.length] : undefined,
       orchardType: type === 'orchard' ? orchardTypes[orchardCount % orchardTypes.length] : undefined,
-      cropHealth: type === 'field' || type === 'orchard' ? 100 : undefined,
+      livestockType: chosenLivestock,
+      livestockCount: chosenLivestock ? LIVESTOCK_DEFS[chosenLivestock].baseHeadCount : undefined,
+      cropHealth: type === 'field' || type === 'orchard' || type === 'pasture' ? 100 : undefined,
       condition: 100,
     }
 
@@ -1600,6 +1683,15 @@ export const useStore = create<GameState>((set, get) => ({
     set((s) => ({
       buildings: s.buildings.map((b) =>
         b.id === id && b.type === 'orchard' ? { ...b, orchardType, cropGrowth: 0.12 } : b
+      ),
+    })),
+
+  setPastureLivestockType: (id, livestockType) =>
+    set((s) => ({
+      buildings: s.buildings.map((b) =>
+        b.id === id && b.type === 'pasture'
+          ? { ...b, livestockType, livestockCount: LIVESTOCK_DEFS[livestockType].baseHeadCount }
+          : b
       ),
     })),
 
@@ -1884,9 +1976,15 @@ export const useStore = create<GameState>((set, get) => ({
     const wellCount = buildings.filter((b) => b.type === 'well' && (b.constructionProgress ?? 1) >= 1).length
     const farmMult = 1 + windmillCount * 0.25 + (wellCount > 0 ? 0.1 : 0)
 
+    const farmerCount = s.villagers.filter((v) => v.profession === 'farmer').length
+    const winterSeason = season === 'Winter' || ws.temperatureC < 1
+
     let harvestedWheat = 0
     let harvestedVeg = 0
     let harvestedFruit = 0
+    let pastureMeatProd = 0
+    let pastureClothesProd = 0
+    let pastureFodderUsed = 0
 
     buildings = buildings.map((b) => {
       if ((b.constructionProgress ?? 1) < 1) return b
@@ -1932,6 +2030,23 @@ export const useStore = create<GameState>((set, get) => ({
         }
         return { ...b, cropGrowth: growth }
       }
+      if (b.type === 'pasture') {
+        const lDef = LIVESTOCK_DEFS[b.livestockType ?? 'sheep']
+        const lvl = b.level ?? 1
+        const maxCap = Math.round(lDef.maxHeadCount * (1 + (lvl - 1) * 0.35))
+        let count = clamp(b.livestockCount ?? lDef.baseHeadCount, 1, maxCap)
+        const needsFodder = winterSeason || ws.weather === 'Drought'
+        const hasFodder = !needsFodder || s.resources.wheat > pastureFodderUsed + 1
+        if (needsFodder && hasFodder) {
+          pastureFodderUsed += lDef.winterHayCost * count * dh
+        }
+        const herdScale = (count / lDef.baseHeadCount) * (1 + (lvl - 1) * 0.3) * (1 + farmerCount * 0.12)
+        pastureMeatProd += lDef.meatRate * herdScale * (hasFodder ? 1 : 0.45)
+        pastureClothesProd += lDef.woolClothesRate * herdScale
+        const breedDelta = hasFodder ? (winterSeason ? 0.01 : 0.055) * dh : -0.04 * dh
+        count = clamp(count + breedDelta, 1, maxCap)
+        return { ...b, livestockCount: Number(count.toFixed(2)) }
+      }
       return b
     })
 
@@ -1968,7 +2083,8 @@ export const useStore = create<GameState>((set, get) => ({
     const oreUsed = forgedTools > 0 ? smithCap * 0.4 * dh : 0
 
     const tailorCap = countActive('tailor')
-    const sewnClothes = tailorCap > 0 ? tailorCap * 0.45 * dh : 0
+    const seamTailorClothes = tailorCap > 0 ? tailorCap * 0.45 * dh : 0
+    const sewnClothes = seamTailorClothes + pastureClothesProd * dh
 
     const carpCap = countActive('carpenter') + profProd('carpenter') * 0.5
     const marketCap = countActive('marketplace') + profProd('merchant') * 0.8
@@ -1992,9 +2108,9 @@ export const useStore = create<GameState>((set, get) => ({
     res.clothes = clamp(res.clothes + sewnClothes - (season === 'Winter' ? popCount * 0.01 * dh : 0), 0, cap)
     res.water = clamp(res.water + (waterProd - waterConsPerHr) * dh, 0, cap)
     res.gold = Math.max(0, res.gold + goldProd * dh)
-    res.wheat = clamp(res.wheat + harvestedWheat - wheatUsed, 0, cap)
+    res.wheat = clamp(res.wheat + harvestedWheat - wheatUsed - pastureFodderUsed, 0, cap)
     res.bread = clamp(res.bread + bakedBread, 0, cap)
-    res.meat = clamp(res.meat + huntProd * dh, 0, cap)
+    res.meat = clamp(res.meat + (huntProd + pastureMeatProd) * dh, 0, cap)
     res.fish = clamp(res.fish + fishProd * dh, 0, cap)
     res.veg = clamp(res.veg + harvestedVeg + (farmFoodProd * 0.6 + gatherProd * 0.4) * dh, 0, cap)
     res.fruit = clamp(res.fruit + harvestedFruit + gatherProd * 0.6 * dh, 0, cap)
@@ -2176,7 +2292,7 @@ export const useStore = create<GameState>((set, get) => ({
       rates: {
         woodPerHr: Number(woodProd.toFixed(1)),
         stonePerHr: Number(stoneProd.toFixed(1)),
-        foodPerHr: Number((huntProd + fishProd + gatherProd + farmFoodProd + (bakeryCap > 0 ? 1.8 : 0)).toFixed(1)),
+        foodPerHr: Number((huntProd + fishProd + gatherProd + farmFoodProd + pastureMeatProd + (bakeryCap > 0 ? 1.8 : 0)).toFixed(1)),
         goldPerHr: Number(goldProd.toFixed(1)),
         waterPerHr: Number((waterProd - waterConsPerHr).toFixed(1)),
         firewoodPerHr: Number((firewoodProdPerHr - firewoodConsPerHr).toFixed(1)),

@@ -1,9 +1,10 @@
-import React, { useMemo, useRef } from 'react'
+import React, { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame, useThree } from '@react-three/fiber'
 import { Environment, Lightformer } from '@react-three/drei'
 import { useStore } from './store'
 import { clamp, smoothstep } from './systems/noise'
+import { GRAPHICS_PRESETS } from './systems/graphicsConfig'
 import { useModelAvailable } from './systems/useOptionalGLTF'
 import { getBlendedWeatherVisuals } from './systems/WeatherSystem'
 
@@ -291,8 +292,26 @@ export function Lighting() {
   const timeOfDay = useStore((s) => s.timeOfDay)
   const season = useStore((s) => s.season)
   const weatherState = useStore((s) => s.weatherState)
+  const graphicsQuality = useStore((s) => s.graphicsQuality)
+  const profile = GRAPHICS_PRESETS[graphicsQuality]
   const hasHDR = useModelAvailable('/textures/forest_sky.hdr')
   const skyMatRef = useRef<THREE.ShaderMaterial>(null)
+  const sunLightRef = useRef<THREE.DirectionalLight>(null)
+
+  useEffect(() => {
+    const light = sunLightRef.current
+    if (!light) return
+    light.castShadow = profile.shadowsEnabled
+    if (
+      light.shadow.mapSize.width !== profile.shadowMapSize ||
+      light.shadow.mapSize.height !== profile.shadowMapSize
+    ) {
+      light.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize)
+      light.shadow.map?.dispose()
+      light.shadow.map = null
+      light.shadow.needsUpdate = true
+    }
+  }, [profile.shadowsEnabled, profile.shadowMapSize])
 
   const mix = getBlendedWeatherVisuals(
     weatherState.prevWeather,
@@ -383,7 +402,7 @@ export function Lighting() {
 
       <EnvErrorBoundary
         fallback={
-          <Environment resolution={128} frames={1} environmentIntensity={0.6}>
+          <Environment resolution={128} frames={1} environmentIntensity={profile.envIntensity}>
             <Lightformer form="ring" intensity={1.6} color="#b4cde8" position={[0, 12, 0]} rotation={[Math.PI / 2, 0, 0]} scale={26} />
             <Lightformer form="circle" intensity={3.4} color="#ffe4b5" position={[14, 10, 10]} scale={6} />
             <Lightformer form="rect" intensity={0.62} color="#4d5c38" position={[0, -6, 0]} rotation={[-Math.PI / 2, 0, 0]} scale={[34, 34, 1]} />
@@ -391,22 +410,23 @@ export function Lighting() {
         }
       >
         {hasHDR ? (
-          <Environment files="/textures/forest_sky.hdr" environmentIntensity={0.72} />
+          <Environment files="/textures/forest_sky.hdr" environmentIntensity={profile.envIntensity} />
         ) : (
-          <Environment preset="forest" environmentIntensity={0.66} />
+          <Environment preset="forest" environmentIntensity={profile.envIntensity} />
         )}
       </EnvErrorBoundary>
 
       <hemisphereLight args={['#a4bdd6', '#4a4e39', sun.hemiIntensity]} />
 
-      {/* High-resolution 4096x4096 PCFSoftShadowMap sun light */}
+      {/* Dynamic shadow-map sun light scaled by active GraphicsQuality preset */}
       <directionalLight
+        ref={sunLightRef}
         position={sun.sunPos}
         intensity={sun.sunIntensity}
         color={sun.sunColor}
-        castShadow
-        shadow-mapSize-width={4096}
-        shadow-mapSize-height={4096}
+        castShadow={profile.shadowsEnabled}
+        shadow-mapSize-width={profile.shadowMapSize}
+        shadow-mapSize-height={profile.shadowMapSize}
         shadow-camera-left={-100}
         shadow-camera-right={100}
         shadow-camera-top={100}
@@ -417,7 +437,7 @@ export function Lighting() {
         shadow-normalBias={0.032}
       />
 
-      <directionalLight position={[-75, 42, -65]} intensity={0.34} color="#8ba7c7" />
+      <directionalLight position={[-75, 42, -65]} intensity={profile.fillLightIntensity} color="#8ba7c7" />
 
       <Precipitation />
       <DisasterEffects />

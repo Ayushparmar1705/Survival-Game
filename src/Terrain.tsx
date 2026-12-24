@@ -230,10 +230,10 @@ export function isRoadAt(x: number, z: number, seed = 2026): boolean {
 }
 
 export function getShorelineBoatSpot(seed = 2026): { x: number; y: number; z: number } {
-  const bx = 11.5
-  let bestZ = 56
+  const bx = 29.0
+  let bestZ = 47
   let bestY = getTerrainHeight(bx, bestZ, seed)
-  for (let z = 50; z <= 74; z += 0.5) {
+  for (let z = 36; z <= 58; z += 0.5) {
     const y = getTerrainHeight(bx, z, seed)
     if (Math.abs(y - 0.35) < Math.abs(bestY - 0.35)) {
       bestY = y

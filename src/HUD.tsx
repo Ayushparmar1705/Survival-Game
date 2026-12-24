@@ -60,6 +60,7 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { audioSystem } from './systems/AudioSystem'
+import { GRAPHICS_ORDER, GRAPHICS_PRESETS } from './systems/graphicsConfig'
 import { QAReport } from './qaValidator'
 import {
   BUILDING_DEFS,
@@ -67,6 +68,8 @@ import {
   CropType,
   DifficultyLevel,
   GraphicsQuality,
+  LIVESTOCK_DEFS,
+  LivestockType,
   OrchardType,
   Profession,
   TerraformMode,
@@ -359,6 +362,7 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
   const demolishBuilding = useStore((s) => s.demolishBuilding)
   const setFieldCropType = useStore((s) => s.setFieldCropType)
   const setOrchardType = useStore((s) => s.setOrchardType)
+  const setPastureLivestockType = useStore((s) => s.setPastureLivestockType)
 
   const selectedEntity = useStore((s) => s.selectedEntity)
   const setSelectedEntity = useStore((s) => s.setSelectedEntity)
@@ -859,11 +863,15 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
             Soil Moisture: <strong>{Math.round(weatherState.soilMoisture)}%</strong> · Temp: <strong>{tempC}°C</strong>
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
-            {buildings.filter((b) => b.type === 'field' || b.type === 'orchard').map((b) => (
+            {buildings.filter((b) => b.type === 'field' || b.type === 'orchard' || b.type === 'pasture').map((b) => (
               <div key={b.id} style={{ background: 'rgba(255,255,255,0.04)', padding: 7, borderRadius: 4, fontSize: 10.5 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4 }}>
                   <strong>{b.name}</strong>
-                  <span style={{ color: '#9ed46e' }}>{Math.round((b.cropGrowth ?? 0) * 100)}% grown</span>
+                  <span style={{ color: '#9ed46e' }}>
+                    {b.type === 'pasture'
+                      ? `${Math.round(b.livestockCount ?? LIVESTOCK_DEFS[b.livestockType ?? 'sheep'].baseHeadCount)}/${LIVESTOCK_DEFS[b.livestockType ?? 'sheep'].maxHeadCount} head`
+                      : `${Math.round((b.cropGrowth ?? 0) * 100)}% grown`}
+                  </span>
                 </div>
                 {b.type === 'field' ? (
                   <select
@@ -885,7 +893,7 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
                       </option>
                     ))}
                   </select>
-                ) : (
+                ) : b.type === 'orchard' ? (
                   <select
                     value={b.orchardType ?? 'apple'}
                     onChange={(e) => setOrchardType(b.id, e.target.value as OrchardType)}
@@ -902,6 +910,26 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
                     {(Object.keys(ORCHARD_DEFS) as OrchardType[]).map((ot) => (
                       <option key={ot} value={ot}>
                         {ORCHARD_DEFS[ot].label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={b.livestockType ?? 'sheep'}
+                    onChange={(e) => setPastureLivestockType(b.id, e.target.value as LivestockType)}
+                    style={{
+                      width: '100%',
+                      background: '#241c14',
+                      color: '#f2e6cc',
+                      border: '1px solid rgba(198,152,82,0.35)',
+                      borderRadius: 4,
+                      padding: '3px 6px',
+                      fontSize: 10.5,
+                    }}
+                  >
+                    {(Object.keys(LIVESTOCK_DEFS) as LivestockType[]).map((lt) => (
+                      <option key={lt} value={lt}>
+                        {LIVESTOCK_DEFS[lt].label}
                       </option>
                     ))}
                   </select>
@@ -1083,18 +1111,37 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
           </div>
 
           <div style={{ marginBottom: 8 }}>
-            <div style={{ fontSize: 10.5, color: '#b8a888', marginBottom: 3 }}>Graphics Quality</div>
-            <div style={{ display: 'flex', gap: 4 }}>
-              {(['low', 'medium', 'high'] as GraphicsQuality[]).map((q) => (
-                <button
-                  key={q}
-                  className={`hud-btn ${graphicsQuality === q ? 'active' : ''}`}
-                  style={{ flex: 1, padding: '4px 6px', fontSize: 10.5, textTransform: 'capitalize' }}
-                  onClick={() => setGraphicsQuality(q)}
-                >
-                  {q}
-                </button>
-              ))}
+            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 10.5, color: '#b8a888', marginBottom: 4 }}>
+              <span>Graphics Filter</span>
+              <span style={{ color: '#e8be6c', fontWeight: 600 }}>{GRAPHICS_PRESETS[graphicsQuality].label}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 4 }}>
+              {GRAPHICS_ORDER.map((q) => {
+                const preset = GRAPHICS_PRESETS[q]
+                const isActive = graphicsQuality === q
+                return (
+                  <button
+                    key={q}
+                    className={`hud-btn ${isActive ? 'active' : ''}`}
+                    style={{
+                      padding: '5px 4px',
+                      fontSize: 10,
+                      gridColumn: q === 'graphics' ? 'span 2' : undefined,
+                      fontWeight: isActive ? 700 : 500,
+                    }}
+                    title={preset.description}
+                    onClick={() => {
+                      audioSystem.playUiClick()
+                      setGraphicsQuality(q)
+                    }}
+                  >
+                    {preset.label}
+                  </button>
+                )
+              })}
+            </div>
+            <div style={{ fontSize: 9.5, color: '#9c9078', marginTop: 4, lineHeight: 1.3 }}>
+              {GRAPHICS_PRESETS[graphicsQuality].description} (Saved automatically)
             </div>
           </div>
 
@@ -1388,6 +1435,22 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
                     <option key={ot} value={ot}>{ORCHARD_DEFS[ot].label}</option>
                   ))}
                 </select>
+              )}
+              {selectedBuildingObj.type === 'pasture' && (
+                <>
+                  <div style={{ fontSize: 10.5, color: '#cfe0a8' }}>
+                    Herd Size: <strong>{Math.round(selectedBuildingObj.livestockCount ?? LIVESTOCK_DEFS[selectedBuildingObj.livestockType ?? 'sheep'].baseHeadCount)} head</strong>
+                  </div>
+                  <select
+                    value={selectedBuildingObj.livestockType ?? 'sheep'}
+                    onChange={(e) => setPastureLivestockType(selectedBuildingObj.id, e.target.value as LivestockType)}
+                    style={{ background: '#241c14', color: '#f2e6cc', border: '1px solid rgba(198,152,82,0.35)', borderRadius: 4, padding: '4px 6px', fontSize: 10.5 }}
+                  >
+                    {(Object.keys(LIVESTOCK_DEFS) as LivestockType[]).map((lt) => (
+                      <option key={lt} value={lt}>{LIVESTOCK_DEFS[lt].label}</option>
+                    ))}
+                  </select>
+                </>
               )}
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 4 }}>
                 <button className="hud-btn" onClick={() => upgradeBuilding(selectedBuildingObj.id)} disabled={(selectedBuildingObj.level ?? 1) >= 3}>

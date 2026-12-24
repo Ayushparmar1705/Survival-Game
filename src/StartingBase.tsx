@@ -12,9 +12,9 @@ import {
   getTerrainHeight,
 } from './Terrain'
 import { BUILDING_FOOTPRINTS, navigationGrid } from './navigationGrid'
-import { CropType, OrchardType, PlacedBuilding, useStore } from './store'
+import { CropType, LIVESTOCK_DEFS, LivestockType, OrchardType, PlacedBuilding, useStore } from './store'
 import { CROP_DEFS } from './systems/WeatherSystem'
-import { clamp } from './systems/noise'
+import { clamp, createRng } from './systems/noise'
 import { useModelAvailable } from './systems/useOptionalGLTF'
 
 interface BaseMats {
@@ -183,7 +183,7 @@ function SmokePlume({ position }: { position: [number, number, number] }) {
       )
       const size = 0.55 + phase * 1.85
       sp.scale.set(size, size, 1)
-      ;(sp.material as THREE.SpriteMaterial).opacity = Math.sin(phase * Math.PI) * 0.28
+        ; (sp.material as THREE.SpriteMaterial).opacity = Math.sin(phase * Math.PI) * 0.28
     }
   })
 
@@ -554,26 +554,26 @@ function CropField({
       <group ref={rowRef}>
         {hasCropGLB
           ? rowZs.map((rz, ri) =>
-              colXs.map((cx, ci) => (
-                <FarmingAssetClone
-                  key={`${ri}-${ci}`}
-                  url={cropUrl}
-                  position={[cx, 0.12, rz]}
-                  rotation={[0, ((ri * 5 + ci) * 0.73) % (Math.PI * 2), 0]}
-                  scale={[plantScale, plantScale * (damaged ? 0.65 : 1), plantScale]}
-                />
-              ))
-            )
+            colXs.map((cx, ci) => (
+              <FarmingAssetClone
+                key={`${ri}-${ci}`}
+                url={cropUrl}
+                position={[cx, 0.12, rz]}
+                rotation={[0, ((ri * 5 + ci) * 0.73) % (Math.PI * 2), 0]}
+                scale={[plantScale, plantScale * (damaged ? 0.65 : 1), plantScale]}
+              />
+            ))
+          )
           : rowZs.map((rz) => (
-              <mesh
-                key={rz}
-                position={[0, 0.12 + g * (cropType === 'potatoes' ? 0.24 : 0.36), rz]}
-                material={rowMat}
-                castShadow={g > 0.4}
-              >
-                <boxGeometry args={[6.4, g * (cropType === 'potatoes' ? 0.48 : 0.72), 0.44]} />
-              </mesh>
-            ))}
+            <mesh
+              key={rz}
+              position={[0, 0.12 + g * (cropType === 'potatoes' ? 0.24 : 0.36), rz]}
+              material={rowMat}
+              castShadow={g > 0.4}
+            >
+              <boxGeometry args={[6.4, g * (cropType === 'potatoes' ? 0.48 : 0.72), 0.44]} />
+            </mesh>
+          ))}
       </group>
       {/* Farming props along field border */}
       <OptionalFarmingProp
@@ -685,6 +685,263 @@ function WindmillStructure({ mats }: { mats: BaseMats }) {
       <OptionalFarmingProp url="/assets/farming/grain/grain_sack.glb" position={[-1.2, 0, 1.95]} rotation={[0, 0.7, 0]} scale={0.95} />
       <OptionalFarmingProp url="/assets/farming/grain/flour_barrel.glb" position={[1.7, 0, 1.65]} scale={1.05} />
       <OptionalFarmingProp url="/assets/farming/grain/wheat_sheaf.glb" position={[2.25, 0, 1.15]} rotation={[0, -0.4, 0]} scale={1.1} />
+    </group>
+  )
+}
+
+function LivestockCritter({
+  kind,
+  index,
+  seedOffset,
+}: {
+  kind: LivestockType
+  index: number
+  seedOffset: number
+}) {
+  const ref = useRef<THREE.Group>(null)
+  const headRef = useRef<THREE.Group>(null)
+  const rng = useMemo(() => createRng(seedOffset + index * 97), [seedOffset, index])
+
+  const spec = useMemo(
+    () => ({
+      cx: (rng() - 0.5) * 4.4,
+      cz: (rng() - 0.5) * 2.8,
+      rx: 0.45 + rng() * 0.65,
+      rz: 0.35 + rng() * 0.55,
+      speed: 0.25 + rng() * 0.32,
+      phase: rng() * Math.PI * 2,
+      grazeFreq: 1.4 + rng() * 0.8,
+      spotted: rng() > 0.45,
+    }),
+    [rng]
+  )
+
+  useFrame((state) => {
+    if (!ref.current) return
+    const s = useStore.getState()
+    if (s.simSpeed === 0) return
+    const t = state.clock.elapsedTime * spec.speed + spec.phase
+    const px = spec.cx + Math.cos(t) * spec.rx
+    const pz = spec.cz + Math.sin(t * 0.85) * spec.rz
+    const vx = -Math.sin(t) * spec.rx * spec.speed
+    const vz = Math.cos(t * 0.85) * spec.rz * spec.speed * 0.85
+    ref.current.position.set(px, 0.08, pz)
+    ref.current.rotation.y = Math.atan2(vx, vz)
+
+    if (headRef.current) {
+      const grazeDip = Math.max(0, Math.sin(state.clock.elapsedTime * spec.grazeFreq + spec.phase))
+      headRef.current.rotation.x = 0.22 + grazeDip * 0.48
+    }
+  })
+
+  if (kind === 'sheep') {
+    return (
+      <group ref={ref}>
+        {/* Woolly cream fleece body */}
+        <mesh position={[0, 0.38, 0]} scale={[0.92, 0.82, 1.25]} castShadow>
+          <dodecahedronGeometry args={[0.32, 1]} />
+          <meshStandardMaterial color="#ebe4d3" roughness={0.95} />
+        </mesh>
+        {/* 4 slender dark legs */}
+        {[-0.14, 0.14].map((lx) =>
+          [-0.18, 0.18].map((lz) => (
+            <mesh key={`${lx}-${lz}`} position={[lx, 0.14, lz]} castShadow>
+              <cylinderGeometry args={[0.032, 0.028, 0.28, 5]} />
+              <meshStandardMaterial color="#38322c" roughness={0.9} />
+            </mesh>
+          ))
+        )}
+        {/* Dark muzzle head & floppy ears */}
+        <group ref={headRef} position={[0, 0.46, 0.34]}>
+          <mesh scale={[0.85, 0.85, 1.15]} castShadow>
+            <sphereGeometry args={[0.14, 8, 7]} />
+            <meshStandardMaterial color="#3d3630" roughness={0.88} />
+          </mesh>
+          <mesh position={[-0.12, 0.04, -0.02]} rotation={[0, 0, 0.4]}>
+            <boxGeometry args={[0.1, 0.04, 0.06]} />
+            <meshStandardMaterial color="#3d3630" roughness={0.88} />
+          </mesh>
+          <mesh position={[0.12, 0.04, -0.02]} rotation={[0, 0, -0.4]}>
+            <boxGeometry args={[0.1, 0.04, 0.06]} />
+            <meshStandardMaterial color="#3d3630" roughness={0.88} />
+          </mesh>
+        </group>
+      </group>
+    )
+  }
+
+  if (kind === 'cattle') {
+    const coat = spec.spotted ? '#69442b' : '#4a3525'
+    return (
+      <group ref={ref}>
+        {/* Stocky cattle torso */}
+        <mesh position={[0, 0.62, 0]} scale={[0.92, 0.88, 1.48]} castShadow>
+          <boxGeometry args={[0.58, 0.56, 0.72]} />
+          <meshStandardMaterial color={coat} roughness={0.88} />
+        </mesh>
+        {/* Cream/white dairy patch */}
+        {spec.spotted && (
+          <mesh position={[0.04, 0.64, 0.04]}>
+            <boxGeometry args={[0.56, 0.42, 0.45]} />
+            <meshStandardMaterial color="#dfd8c8" roughness={0.9} />
+          </mesh>
+        )}
+        {[-0.19, 0.19].map((lx) =>
+          [-0.36, 0.36].map((lz) => (
+            <mesh key={`${lx}-${lz}`} position={[lx, 0.24, lz]} castShadow>
+              <cylinderGeometry args={[0.055, 0.046, 0.48, 6]} />
+              <meshStandardMaterial color={coat} roughness={0.9} />
+            </mesh>
+          ))
+        )}
+        <group ref={headRef} position={[0, 0.72, 0.58]}>
+          <mesh castShadow>
+            <boxGeometry args={[0.3, 0.28, 0.38]} />
+            <meshStandardMaterial color={coat} roughness={0.86} />
+          </mesh>
+          {[-0.16, 0.16].map((hx) => (
+            <mesh key={hx} position={[hx, 0.14, 0]} rotation={[0, 0, hx < 0 ? 0.55 : -0.55]}>
+              <coneGeometry args={[0.03, 0.18, 5]} />
+              <meshStandardMaterial color="#d8cfb8" roughness={0.6} />
+            </mesh>
+          ))}
+        </group>
+      </group>
+    )
+  }
+
+  // Herd Pig
+  return (
+    <group ref={ref}>
+      <mesh position={[0, 0.28, 0]} scale={[0.92, 0.85, 1.32]} castShadow>
+        <sphereGeometry args={[0.26, 9, 7]} />
+        <meshStandardMaterial color="#c98b79" roughness={0.82} />
+      </mesh>
+      {[-0.12, 0.12].map((lx) =>
+        [-0.16, 0.16].map((lz) => (
+          <mesh key={`${lx}-${lz}`} position={[lx, 0.1, lz]} castShadow>
+            <cylinderGeometry args={[0.036, 0.03, 0.2, 5]} />
+            <meshStandardMaterial color="#b57867" roughness={0.85} />
+          </mesh>
+        ))
+      )}
+      <group ref={headRef} position={[0, 0.3, 0.3]}>
+        <mesh castShadow>
+          <sphereGeometry args={[0.14, 8, 7]} />
+          <meshStandardMaterial color="#c98b79" roughness={0.82} />
+        </mesh>
+        <mesh position={[0, -0.02, 0.14]} rotation={[Math.PI / 2, 0, 0]}>
+          <cylinderGeometry args={[0.06, 0.065, 0.08, 7]} />
+          <meshStandardMaterial color="#df9e8c" roughness={0.75} />
+        </mesh>
+      </group>
+    </group>
+  )
+}
+
+function AnimalPasture({
+  mats,
+  level = 1,
+  livestockType = 'sheep',
+  livestockCount = 4,
+}: {
+  mats: BaseMats
+  level?: number
+  livestockType?: LivestockType
+  livestockCount?: number
+}) {
+  const halfW = 3.7
+  const halfD = 2.8
+  const headTotal = clamp(Math.round(livestockCount), 1, 9)
+
+  return (
+    <group>
+      {/* Lush enclosed pasture turf + worn dirt strip near feeding shed */}
+      <mesh position={[0, 0.04, 0]} receiveShadow>
+        <boxGeometry args={[halfW * 2, 0.1, halfD * 2]} />
+        <meshStandardMaterial color="#5c7d36" roughness={0.94} />
+      </mesh>
+      <mesh position={[-1.9, 0.06, -1.4]} material={mats.soil} receiveShadow>
+        <boxGeometry args={[2.8, 0.08, 2.0]} />
+      </mesh>
+
+      {/* Split-rail oak paddock fencing with south gate opening */}
+      {[-halfD, halfD].map((z) => (
+        <group key={`fb-${z}`} position={[0, 0, z]}>
+          {[-halfW, -1.85, 0, 1.85, halfW].map((x) => {
+            if (z > 0 && x === 0) return null
+            return (
+              <mesh key={x} position={[x, 0.42, 0]} material={mats.darkWood} castShadow>
+                <boxGeometry args={[0.13, 0.85, 0.13]} />
+              </mesh>
+            )
+          })}
+          {[0.32, 0.66].map((ry) =>
+            z < 0 ? (
+              <mesh key={ry} position={[0, ry, 0]} material={mats.wood} castShadow>
+                <boxGeometry args={[halfW * 2, 0.08, 0.07]} />
+              </mesh>
+            ) : (
+              <group key={ry}>
+                <mesh position={[-2.75, ry, 0]} material={mats.wood} castShadow>
+                  <boxGeometry args={[2.0, 0.08, 0.07]} />
+                </mesh>
+                <mesh position={[2.75, ry, 0]} material={mats.wood} castShadow>
+                  <boxGeometry args={[2.0, 0.08, 0.07]} />
+                </mesh>
+              </group>
+            )
+          )}
+        </group>
+      ))}
+      {[-halfW, halfW].map((x) => (
+        <group key={`side-${x}`} position={[x, 0, 0]}>
+          {[-1.4, 0, 1.4].map((z) => (
+            <mesh key={z} position={[0, 0.42, z]} material={mats.darkWood} castShadow>
+              <boxGeometry args={[0.13, 0.85, 0.13]} />
+            </mesh>
+          ))}
+          {[0.32, 0.66].map((ry) => (
+            <mesh key={ry} position={[0, ry, 0]} material={mats.wood} castShadow>
+              <boxGeometry args={[0.07, 0.08, halfD * 2]} />
+            </mesh>
+          ))}
+        </group>
+      ))}
+
+      {/* Lean-to timber feeding shelter in NW corner (expanded slightly on higher levels) */}
+      <group position={[-2.25, 0.08, -1.75]}>
+        {[-0.95, 0.95].map((px) =>
+          [-0.6, 0.6].map((pz) => (
+            <mesh key={`${px}-${pz}`} position={[px, 0.68, pz]} material={mats.darkWood} castShadow>
+              <cylinderGeometry args={[0.07, 0.085, 1.36, 6]} />
+            </mesh>
+          ))
+        )}
+        <mesh position={[0, 1.42, 0]} rotation={[0.16, 0, 0]} material={mats.thatch} castShadow>
+          <boxGeometry args={[2.35, 0.12, 1.65]} />
+        </mesh>
+        {level >= 2 && (
+          <mesh position={[0, 0.55, -0.55]} material={mats.wood} castShadow>
+            <boxGeometry args={[2.0, 1.0, 0.1]} />
+          </mesh>
+        )}
+      </group>
+
+      {/* Real 3D farming props from public/assets/farming/ */}
+      <OptionalFarmingProp url="/assets/farming/grain/hay_bale.glb" position={[-2.1, 0.08, -1.6]} rotation={[0, 0.2, 0]} />
+      <OptionalFarmingProp url="/assets/farming/tools/watering_trough.glb" position={[2.25, 0.08, -1.85]} rotation={[0, 0.15, 0]} />
+      <OptionalFarmingProp url="/assets/farming/tools/pitchfork.glb" position={[-3.35, 0.08, -1.55]} rotation={[0.25, 0, -0.1]} />
+
+      {/* Grazing animated herd */}
+      {Array.from({ length: headTotal }).map((_, idx) => (
+        <LivestockCritter
+          key={`${livestockType}-${idx}`}
+          kind={livestockType}
+          index={idx}
+          seedOffset={livestockType === 'sheep' ? 101 : livestockType === 'cattle' ? 303 : 505}
+        />
+      ))}
     </group>
   )
 }
@@ -901,7 +1158,7 @@ function GLBModel({
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
         mats.forEach((m) => {
           if (m && 'envMapIntensity' in m) {
-            ;(m as THREE.MeshStandardMaterial).envMapIntensity = 1.0
+            ; (m as THREE.MeshStandardMaterial).envMapIntensity = 1.0
           }
         })
       }
@@ -1012,6 +1269,15 @@ function renderStructure(
       return <WorkshopBuilding mats={mats} width={4.2} depth={3.4} wallHeight={2.1} roofHeight={1.4} variant="dock" />
     case 'orchard':
       return <FruitOrchard mats={mats} growth={b.cropGrowth} orchardType={b.orchardType} />
+    case 'pasture':
+      return (
+        <AnimalPasture
+          mats={mats}
+          level={b.level}
+          livestockType={b.livestockType}
+          livestockCount={b.livestockCount}
+        />
+      )
     case 'bakery':
       return <WorkshopBuilding mats={mats} width={5.0} depth={4.2} wallHeight={2.5} roofHeight={2.0} variant="stone" />
     case 'windmill':

@@ -547,7 +547,7 @@ function VillagerActor({
     const barnB = buildings.find((b) => b.type === 'barn')
     const well = buildings.find((b) => b.type === 'well')
     const fire = buildings.find((b) => b.type === 'campfire')
-    const field = buildings.find((b) => b.type === 'field' || b.type === 'orchard')
+    const field = buildings.find((b) => b.type === 'field' || b.type === 'orchard' || b.type === 'pasture')
     const camp = buildings.find((b) => b.type === 'woodcutter_camp')
     const lodge = buildings.find((b) => b.type === 'hunting_lodge')
     const dock = buildings.find((b) => b.type === 'fishing_hut')

@@ -27,6 +27,7 @@ import { navigationGrid } from './navigationGrid'
 import { useStore } from './store'
 import { clamp } from './systems/noise'
 import { audioSystem } from './systems/AudioSystem'
+import { GRAPHICS_PRESETS, GraphicsQuality } from './systems/graphicsConfig'
 import { useModelAvailable } from './systems/useOptionalGLTF'
 
 function SimulationLoop() {
@@ -372,31 +373,49 @@ class SceneErrorBoundary extends React.Component<
   }
 }
 
+function GraphicsRuntimeSync({ quality }: { quality: GraphicsQuality }) {
+  const { gl, scene } = useThree()
+  const profile = GRAPHICS_PRESETS[quality]
+  useEffect(() => {
+    gl.shadowMap.enabled = profile.shadowsEnabled
+    gl.shadowMap.type = THREE.PCFSoftShadowMap
+    gl.shadowMap.needsUpdate = true
+    gl.toneMappingExposure = profile.exposure
+    scene.traverse((obj) => {
+      const mat = (obj as THREE.Mesh).material
+      if (mat && !Array.isArray(mat) && 'needsUpdate' in mat) {
+        ;(mat as THREE.Material).needsUpdate = true
+      }
+    })
+  }, [gl, scene, profile.shadowsEnabled, profile.exposure])
+  return null
+}
+
 export function App() {
   const [qaReport, setQaReport] = useState<QAReport | null>(null)
   const graphicsQuality = useStore((s) => s.graphicsQuality)
-  const dprRange: [number, number] =
-    graphicsQuality === 'low' ? [0.85, 1.0] : graphicsQuality === 'medium' ? [1, 1.35] : [1, 1.75]
+  const profile = GRAPHICS_PRESETS[graphicsQuality]
 
   return (
     <SceneErrorBoundary>
       <div style={{ width: '100vw', height: '100vh', position: 'relative' }}>
         <Canvas
-          shadows
-          dpr={dprRange}
+          shadows={profile.shadowsEnabled}
+          dpr={profile.dprRange}
           camera={{ fov: 46, near: 0.25, far: 520, position: [0, 50, 82] }}
           gl={{
-            antialias: graphicsQuality !== 'low',
+            antialias: profile.antialias,
             powerPreference: 'high-performance',
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.04,
+            toneMappingExposure: profile.exposure,
           }}
           onCreated={({ gl }) => {
-            gl.shadowMap.enabled = true
+            gl.shadowMap.enabled = profile.shadowsEnabled
             gl.shadowMap.type = THREE.PCFSoftShadowMap
           }}
         >
           <Suspense fallback={null}>
+            <GraphicsRuntimeSync quality={graphicsQuality} />
             <Lighting />
             <IslandTerrain />
             <RealisticWater />
@@ -410,18 +429,26 @@ export function App() {
             <RTSCamera />
             <FirstPersonCamera />
             <SimulationLoop />
-            {graphicsQuality === 'high' && (
-              <EffectComposer multisampling={0}>
-                <N8AO halfRes aoRadius={1.6} intensity={1.35} distanceFalloff={0.8} />
+            {profile.postProcess === 'basic' && (
+              <EffectComposer key="pp-basic" multisampling={0}>
                 <Bloom mipmapBlur luminanceThreshold={1.12} intensity={0.22} />
                 <Vignette eskil={false} offset={0.28} darkness={0.2} />
                 <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
               </EffectComposer>
             )}
-            {graphicsQuality === 'medium' && (
-              <EffectComposer multisampling={0}>
-                <Bloom mipmapBlur luminanceThreshold={1.12} intensity={0.22} />
-                <Vignette eskil={false} offset={0.28} darkness={0.2} />
+            {profile.postProcess === 'ao' && (
+              <EffectComposer key="pp-ao" multisampling={0}>
+                <N8AO halfRes aoRadius={1.6} intensity={1.35} distanceFalloff={0.8} />
+                <Bloom mipmapBlur luminanceThreshold={1.12} intensity={0.24} />
+                <Vignette eskil={false} offset={0.28} darkness={0.22} />
+                <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+              </EffectComposer>
+            )}
+            {profile.postProcess === 'ultra' && (
+              <EffectComposer key="pp-ultra" multisampling={4}>
+                <N8AO aoRadius={1.8} intensity={1.6} distanceFalloff={0.85} />
+                <Bloom mipmapBlur luminanceThreshold={1.04} intensity={0.3} />
+                <Vignette eskil={false} offset={0.26} darkness={0.24} />
                 <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
               </EffectComposer>
             )}

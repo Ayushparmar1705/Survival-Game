@@ -27,6 +27,7 @@ export type BuildingType =
   | 'gathering_shelter'
   | 'field'
   | 'orchard'
+  | 'pasture'
   | 'bakery'
   | 'windmill'
   | 'barn'
@@ -56,6 +57,7 @@ export const BUILDING_FOOTPRINTS: Record<
   gathering_shelter: { halfW: 2.3, halfD: 2.0, height: 3.4, walkable: false },
   field: { halfW: 3.6, halfD: 2.6, height: 0.7, walkable: true },
   orchard: { halfW: 3.8, halfD: 2.8, height: 3.6, walkable: true },
+  pasture: { halfW: 3.9, halfD: 3.0, height: 2.4, walkable: false },
   bakery: { halfW: 2.8, halfD: 2.4, height: 5.2, walkable: false },
   windmill: { halfW: 2.4, halfD: 2.4, height: 8.6, walkable: false },
   barn: { halfW: 4.7, halfD: 3.2, height: 7.4, walkable: false },

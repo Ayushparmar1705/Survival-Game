@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { useFrame } from '@react-three/fiber'
 import { clamp, createRng, fbm2D } from './systems/noise'
+import { GRAPHICS_PRESETS } from './systems/graphicsConfig'
 import {
   CLEARING_CENTER_X,
   CLEARING_CENTER_Z,
@@ -408,13 +409,8 @@ export function RealisticGrass() {
   useEffect(() => {
     const mesh = meshRef.current
     if (!mesh) return
-    const cap =
-      graphicsQuality === 'low'
-        ? Math.min(7500, instances.length)
-        : graphicsQuality === 'medium'
-          ? Math.min(14500, instances.length)
-          : instances.length
-    mesh.count = cap
+    const profile = GRAPHICS_PRESETS[graphicsQuality]
+    mesh.count = Math.min(profile.grassCount, instances.length)
   }, [graphicsQuality, instances.length])
 
   // Update seasonal palette cleanly
