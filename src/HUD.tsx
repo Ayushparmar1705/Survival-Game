@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import React, { useState } from 'react'
 import {
   Users,
   Heart,
@@ -55,15 +55,20 @@ import {
   BookOpen,
   Landmark,
   Pickaxe,
+  Pin,
+  PinOff,
   ShieldAlert,
   Ship,
+  TrendingUp,
   Volume2,
   VolumeX,
 } from 'lucide-react'
 import { audioSystem } from './systems/AudioSystem'
 import { GRAPHICS_ORDER, GRAPHICS_PRESETS } from './systems/graphicsConfig'
 import { QAReport } from './qaValidator'
+import { applyTerraformSelection, getTerrainHeight } from './Terrain'
 import {
+  ActivePanel,
   BUILDING_DEFS,
   BuildableType,
   CropType,
@@ -115,6 +120,111 @@ const PANEL_STYLE: React.CSSProperties = {
   boxShadow: '0 6px 22px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 224, 160, 0.12)',
   borderRadius: 6,
   color: '#f2e6cc',
+}
+
+function DraggableWindow({
+  title,
+  icon,
+  initialX,
+  initialY,
+  width,
+  maxHeight,
+  pinned,
+  onTogglePin,
+  onClose,
+  headerRight,
+  children,
+}: {
+  title: string
+  icon?: React.ReactNode
+  initialX: number
+  initialY: number
+  width: number
+  maxHeight?: number
+  pinned?: boolean
+  onTogglePin?: () => void
+  onClose: () => void
+  headerRight?: React.ReactNode
+  children: React.ReactNode
+}) {
+  const [pos, setPos] = useState({ x: initialX, y: initialY })
+
+  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+    if ((e.target as HTMLElement).closest('button')) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startY = e.clientY
+    const origX = pos.x
+    const origY = pos.y
+
+    const onMove = (ev: PointerEvent) => {
+      const nx = Math.max(8, Math.min(window.innerWidth - width - 8, origX + (ev.clientX - startX)))
+      const ny = Math.max(52, Math.min(window.innerHeight - 80, origY + (ev.clientY - startY)))
+      setPos({ x: nx, y: ny })
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  return (
+    <div
+      style={{
+        ...PANEL_STYLE,
+        position: 'fixed',
+        left: pos.x,
+        top: pos.y,
+        width,
+        maxHeight,
+        overflowY: maxHeight ? 'auto' : undefined,
+        padding: 12,
+        pointerEvents: 'auto',
+        zIndex: 25,
+      }}
+    >
+      <div
+        onPointerDown={startDrag}
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 8,
+          cursor: 'grab',
+          userSelect: 'none',
+          paddingBottom: 5,
+          borderBottom: '1px solid rgba(198,152,82,0.22)',
+        }}
+        title="Drag header to move window"
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {icon}
+          <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4', fontWeight: 600 }}>
+            {title}
+          </span>
+        </div>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          {headerRight}
+          {onTogglePin && (
+            <button
+              className={`hud-btn ${pinned ? 'active' : ''}`}
+              style={{ padding: '2px 5px' }}
+              onClick={onTogglePin}
+              title={pinned ? 'Unpin Window' : 'Pin Window'}
+            >
+              {pinned ? <Pin size={11} color="#e8be6c" /> : <PinOff size={11} color="#9c9078" />}
+            </button>
+          )}
+          <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={onClose} title="Close">
+            <X size={11} />
+          </button>
+        </div>
+      </div>
+      {children}
+    </div>
+  )
 }
 
 function ResBadge({
@@ -361,9 +471,25 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
   const rotateBuild = useStore((s) => s.rotateBuild)
   const terraformMode = useStore((s) => s.terraformMode)
   const setTerraformMode = useStore((s) => s.setTerraformMode)
+  const terraformSettings = useStore((s) => s.terraformSettings)
+  const setTerraformSettings = useStore((s) => s.setTerraformSettings)
+  const terraformSelectionInfo = useStore((s) => s.terraformSelectionInfo)
+  const fpTerraformMenuOpen = useStore((s) => s.fpTerraformMenuOpen)
+  const toggleFpTerraformMenu = useStore((s) => s.toggleFpTerraformMenu)
+  const bumpTerrainVersion = useStore((s) => s.bumpTerrainVersion)
+  const seed = useStore((s) => s.seed)
+  const cameraTarget = useStore((s) => s.cameraTarget)
   const movingStructureId = useStore((s) => s.movingStructureId)
   const startMovingStructure = useStore((s) => s.startMovingStructure)
   const cancelAction = useStore((s) => s.cancelAction)
+
+  const [pinnedPanels, setPinnedPanels] = useState<Record<string, boolean>>({})
+  const togglePin = (id: string) => setPinnedPanels((p) => ({ ...p, [id]: !p[id] }))
+  const isPanelVisible = (id: NonNullable<ActivePanel>) => activePanel === id || !!pinnedPanels[id]
+  const closePanel = (id: NonNullable<ActivePanel>) => {
+    setPinnedPanels((p) => ({ ...p, [id]: false }))
+    if (activePanel === id) setActivePanel(null)
+  }
 
   const upgradeBuilding = useStore((s) => s.upgradeBuilding)
   const repairBuilding = useStore((s) => s.repairBuilding)
@@ -396,7 +522,7 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
       : activeCategory === 'resources'
         ? ['woodcutter_camp', 'quarry', 'hunting_lodge', 'fishing_hut', 'gathering_shelter']
         : activeCategory === 'food'
-          ? ['field', 'orchard', 'bakery', 'windmill']
+          ? ['field', 'orchard', 'pasture', 'bakery', 'windmill']
           : activeCategory === 'production'
             ? ['blacksmith', 'carpenter', 'tailor']
             : activeCategory === 'community'
@@ -642,32 +768,18 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
       )}
 
       {/* ================= WEATHER DASHBOARD & 5-DAY FORECAST ================= */}
-      {activePanel === 'weather' && (
-        <div
-          style={{
-            ...PANEL_STYLE,
-            position: 'fixed',
-            top: 62,
-            left: 128,
-            width: 316,
-            padding: 12,
-            pointerEvents: 'auto',
-          }}
+      {isPanelVisible('weather') && (
+        <DraggableWindow
+          title="Weather & Seasons"
+          icon={renderWeatherIcon(weather, 15)}
+          initialX={128}
+          initialY={62}
+          width={316}
+          pinned={!!pinnedPanels.weather}
+          onTogglePin={() => togglePin('weather')}
+          onClose={() => closePanel('weather')}
+          headerRight={<span style={{ fontSize: 9.5, color: '#9ed46e', marginRight: 2 }}>Auto</span>}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              {renderWeatherIcon(weather, 16)}
-              <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4', fontWeight: 600 }}>
-                Weather & Seasons
-              </span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <span style={{ fontSize: 9.5, color: '#9ed46e' }}>Auto</span>
-              <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
-                <X size={11} />
-              </button>
-            </div>
-          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginBottom: 8, fontSize: 11 }}>
             <div style={{ background: 'rgba(255,255,255,0.04)', padding: '6px 8px', borderRadius: 4 }}>
@@ -740,32 +852,22 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               </div>
             ))}
           </div>
-        </div>
+        </DraggableWindow>
       )}
 
-      {/* ================= POPULATION & 10 PROFESSIONS PANEL ================= */}
-      {activePanel === 'professions' && (
-        <div
-          style={{
-            ...PANEL_STYLE,
-            position: 'fixed',
-            top: 62,
-            left: 128,
-            width: 300,
-            maxHeight: 460,
-            overflowY: 'auto',
-            padding: 12,
-            pointerEvents: 'auto',
-          }}
+      {/* ================= POPULATION & PROFESSIONS PANEL ================= */}
+      {isPanelVisible('professions') && (
+        <DraggableWindow
+          title={`Population & Professions (${villagers.length}/${housingCapacity})`}
+          icon={<Users size={14} color="#e6c47e" />}
+          initialX={128}
+          initialY={62}
+          width={300}
+          maxHeight={460}
+          pinned={!!pinnedPanels.professions}
+          onTogglePin={() => togglePin('professions')}
+          onClose={() => closePanel('professions')}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4' }}>
-              Population & Professions ({villagers.length}/{housingCapacity})
-            </span>
-            <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
-              <X size={11} />
-            </button>
-          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 10 }}>
             {PROFESSIONS.map((p) => {
               const count = villagers.filter((v) => v.profession === p.id && v.ageGroup !== 'Child').length
@@ -844,30 +946,22 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               </div>
             ))}
           </div>
-        </div>
+        </DraggableWindow>
       )}
 
       {/* ================= FARMING & WILDLIFE PANEL ================= */}
-      {activePanel === 'farming' && (
-        <div
-          style={{
-            ...PANEL_STYLE,
-            position: 'fixed',
-            top: 62,
-            left: 128,
-            width: 318,
-            maxHeight: 450,
-            overflowY: 'auto',
-            padding: 12,
-            pointerEvents: 'auto',
-          }}
+      {isPanelVisible('farming') && (
+        <DraggableWindow
+          title="Farming & Wildlife"
+          icon={<Sprout size={14} color="#9bc46a" />}
+          initialX={128}
+          initialY={62}
+          width={318}
+          maxHeight={450}
+          pinned={!!pinnedPanels.farming}
+          onTogglePin={() => togglePin('farming')}
+          onClose={() => closePanel('farming')}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4' }}>Farming & Wildlife</span>
-            <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
-              <X size={11} />
-            </button>
-          </div>
           <div style={{ fontSize: 10.5, color: '#b8a888', marginBottom: 8 }}>
             Soil Moisture: <strong>{Math.round(weatherState.soilMoisture)}%</strong> · Temp: <strong>{tempC}°C</strong>
           </div>
@@ -970,28 +1064,21 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               Fish: <strong>{Math.round(wildlife.fish)}</strong> · Birds: <strong>{Math.round(wildlife.birds)}</strong>
             </div>
           </div>
-        </div>
+        </DraggableWindow>
       )}
 
       {/* ================= ECONOMY & STORAGE PANEL ================= */}
-      {activePanel === 'economy' && (
-        <div
-          style={{
-            ...PANEL_STYLE,
-            position: 'fixed',
-            top: 62,
-            left: 128,
-            width: 312,
-            padding: 12,
-            pointerEvents: 'auto',
-          }}
+      {isPanelVisible('economy') && (
+        <DraggableWindow
+          title="Kingdom Economy"
+          icon={<BarChart3 size={14} color="#d9b266" />}
+          initialX={128}
+          initialY={62}
+          width={312}
+          pinned={!!pinnedPanels.economy}
+          onTogglePin={() => togglePin('economy')}
+          onClose={() => closePanel('economy')}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4' }}>Kingdom Economy</span>
-            <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
-              <X size={11} />
-            </button>
-          </div>
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, fontSize: 10.5, marginBottom: 8 }}>
             <div style={{ background: 'rgba(255,255,255,0.04)', padding: 6, borderRadius: 4 }}>
               Buildings: <strong>{buildings.length}</strong><br />
@@ -1012,32 +1099,22 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
             <div>Clothes: <strong>{Math.floor(resources.clothes)}</strong></div>
             <div>Firewood: <strong>{Math.floor(resources.firewood)}</strong></div>
           </div>
-        </div>
+        </DraggableWindow>
       )}
 
       {/* ================= ROYAL TRADE POST (BOATS & GATE CARAVANS) ================= */}
-      {activePanel === 'trade' && (
-        <div
-          style={{
-            ...PANEL_STYLE,
-            position: 'fixed',
-            top: 62,
-            left: 128,
-            width: 344,
-            maxHeight: 470,
-            overflowY: 'auto',
-            padding: 12,
-            pointerEvents: 'auto',
-          }}
+      {isPanelVisible('trade') && (
+        <DraggableWindow
+          title="River Piers & Gatehouse Trade"
+          icon={<Ship size={14} color="#8cd66e" />}
+          initialX={128}
+          initialY={62}
+          width={344}
+          maxHeight={470}
+          pinned={!!pinnedPanels.trade}
+          onTogglePin={() => togglePin('trade')}
+          onClose={() => closePanel('trade')}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4' }}>
-              River Piers & Gatehouse Trade
-            </span>
-            <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
-              <X size={11} />
-            </button>
-          </div>
 
           {tradeState.active ? (
             <>
@@ -1123,30 +1200,21 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               </button>
             </div>
           )}
-        </div>
+        </DraggableWindow>
       )}
 
       {/* ================= TUTORIAL & OBJECTIVES PANEL ================= */}
-      {activePanel === 'tutorial' && (
-        <div
-          style={{
-            ...PANEL_STYLE,
-            position: 'fixed',
-            top: 62,
-            left: 128,
-            width: 320,
-            padding: 12,
-            pointerEvents: 'auto',
-          }}
+      {isPanelVisible('tutorial') && (
+        <DraggableWindow
+          title={`Kingdom Guide (${tutDoneCount}/${tutorialSteps.length})`}
+          icon={<BookOpen size={14} color="#e8be6c" />}
+          initialX={128}
+          initialY={62}
+          width={320}
+          pinned={!!pinnedPanels.tutorial}
+          onTogglePin={() => togglePin('tutorial')}
+          onClose={() => closePanel('tutorial')}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4' }}>
-              Kingdom Guide ({tutDoneCount}/{tutorialSteps.length})
-            </span>
-            <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
-              <X size={11} />
-            </button>
-          </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             {tutorialSteps.map((step, i) => (
               <div
@@ -1172,30 +1240,22 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               </div>
             ))}
           </div>
-        </div>
+        </DraggableWindow>
       )}
 
       {/* ================= SETTINGS & MULTI-SLOT SAVE/LOAD PANEL ================= */}
-      {activePanel === 'settings' && (
-        <div
-          style={{
-            ...PANEL_STYLE,
-            position: 'fixed',
-            top: 62,
-            left: 128,
-            width: 332,
-            maxHeight: 480,
-            overflowY: 'auto',
-            padding: 12,
-            pointerEvents: 'auto',
-          }}
+      {isPanelVisible('settings') && (
+        <DraggableWindow
+          title="Settings & Saves"
+          icon={<Settings size={14} color="#c4b89c" />}
+          initialX={128}
+          initialY={62}
+          width={332}
+          maxHeight={480}
+          pinned={!!pinnedPanels.settings}
+          onTogglePin={() => togglePin('settings')}
+          onClose={() => closePanel('settings')}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-            <span className="font-display" style={{ fontSize: 13, color: '#f3dfb4' }}>Settings & Saves</span>
-            <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActivePanel(null)}>
-              <X size={11} />
-            </button>
-          </div>
 
           <div style={{ fontSize: 10.5, marginBottom: 8 }}>
             <div style={{ color: '#b8a888', marginBottom: 3 }}>Settlement Name</div>
@@ -1412,7 +1472,7 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               </button>
             </div>
           )}
-        </div>
+        </DraggableWindow>
       )}
 
       {/* ================= EVENT NOTIFICATIONS LOG ================= */}
@@ -1669,24 +1729,148 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
           )}
 
           {activeCategory === 'terraform' && (
-            <div style={{ ...PANEL_STYLE, pointerEvents: 'auto', display: 'flex', alignItems: 'center', gap: 5, padding: '5px 7px' }}>
-              {(
-                [
-                  { id: 'flatten', label: 'Flatten' },
-                  { id: 'raise', label: 'Raise' },
-                  { id: 'lower', label: 'Lower' },
-                  { id: 'road', label: 'Roads' },
-                ] as Array<{ id: TerraformMode; label: string }>
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  className={`hud-btn ${terraformMode === m.id ? 'active' : ''}`}
-                  style={{ fontSize: 11, padding: '4px 8px' }}
-                  onClick={() => setTerraformMode(m.id)}
-                >
-                  {m.label}
-                </button>
-              ))}
+            <div
+              style={{
+                ...PANEL_STYLE,
+                pointerEvents: 'auto',
+                width: 396,
+                padding: '9px 11px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                <span className="font-display" style={{ fontSize: 11.5, color: '#f3dfb4', fontWeight: 600 }}>
+                  Terrain editing toolbar
+                </span>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                  <button
+                    className={`hud-btn ${terraformMode === 'road' ? 'active' : ''}`}
+                    style={{ fontSize: 9.5, padding: '2px 7px' }}
+                    onClick={() => setTerraformMode(terraformMode === 'road' ? 'flatten' : 'road')}
+                  >
+                    <Route size={10} /> Roads
+                  </button>
+                  <button className="hud-btn" style={{ padding: '2px 5px' }} onClick={() => setActiveCategory('select')} title="Close">
+                    <X size={10} />
+                  </button>
+                </div>
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 5 }}>
+                {(
+                  [
+                    { id: 'raise', label: 'Raise', desc: 'Creates higher ground', icon: <Mountain size={13} color="#a4e07e" /> },
+                    { id: 'lower', label: 'Lower', desc: 'Digs down selected area', icon: <Shovel size={13} color="#e89a64" /> },
+                    { id: 'flatten', label: 'Flatten', desc: 'Matches target height', icon: <Minus size={13} color="#e8be6c" /> },
+                    { id: 'hill', label: 'Hill', desc: 'Rounded elevation', icon: <Mountain size={13} color="#86c949" /> },
+                    { id: 'slope', label: 'Slope', desc: 'Traversable cliff slope', icon: <TrendingUp size={13} color="#7cbce8" /> },
+                    { id: 'ramp', label: 'Ramp', desc: 'Gradual height connection', icon: <TrendingUp size={13} color="#d9b266" /> },
+                  ] as Array<{ id: TerraformMode; label: string; desc: string; icon: JSX.Element }>
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    className={`hud-btn ${terraformMode === m.id ? 'active' : ''}`}
+                    style={{
+                      flexDirection: 'column',
+                      padding: '6px 6px',
+                      gap: 2,
+                      fontSize: 10.5,
+                      borderColor: terraformMode === m.id ? '#86c949' : 'rgba(198,152,82,0.34)',
+                      background: terraformMode === m.id ? 'rgba(54, 88, 52, 0.72)' : 'rgba(38, 29, 20, 0.75)',
+                    }}
+                    title={m.desc}
+                    onClick={() => {
+                      audioSystem.playUiClick()
+                      setTerraformMode(m.id)
+                    }}
+                  >
+                    {m.icon}
+                    <span>{m.label}</span>
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ background: 'rgba(255,255,255,0.035)', border: '1px solid rgba(198,152,82,0.22)', borderRadius: 5, padding: '7px 9px', fontSize: 10.5, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: '#e6cb94', fontWeight: 600 }}>
+                  <span>Tool settings</span>
+                  <span style={{ fontSize: 9.5, color: '#9c9078', fontWeight: 400 }}>
+                    {terraformMode.charAt(0).toUpperCase() + terraformMode.slice(1)} terrain
+                  </span>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#c4b89c' }}>Target height</span>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    <button
+                      className="hud-btn"
+                      style={{ padding: '1px 5px', fontSize: 10 }}
+                      onClick={() => setTerraformSettings({ targetHeight: Number((terraformSettings.targetHeight - 0.5).toFixed(1)) })}
+                    >
+                      -
+                    </button>
+                    <strong style={{ minWidth: 44, textAlign: 'center', color: '#f2e6cc' }}>
+                      {terraformSettings.targetHeight.toFixed(1)} m
+                    </strong>
+                    <button
+                      className="hud-btn"
+                      style={{ padding: '1px 5px', fontSize: 10 }}
+                      onClick={() => setTerraformSettings({ targetHeight: Number((terraformSettings.targetHeight + 0.5).toFixed(1)) })}
+                    >
+                      +
+                    </button>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#c4b89c' }}>Brush size</span>
+                  <div style={{ display: 'flex', gap: 3, alignItems: 'center' }}>
+                    {terraformSelectionInfo ? (
+                      <strong style={{ color: '#ffd54f', marginRight: 4 }}>{terraformSelectionInfo} m</strong>
+                    ) : null}
+                    {[4, 6, 8, 12].map((sz) => (
+                      <button
+                        key={sz}
+                        className={`hud-btn ${terraformSettings.brushSize === sz ? 'active' : ''}`}
+                        style={{ padding: '1px 5px', fontSize: 9.5 }}
+                        onClick={() => setTerraformSettings({ brushSize: sz })}
+                      >
+                        {sz}×{sz}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#c4b89c' }}>Smooth edges</span>
+                  <button
+                    className={`hud-btn ${terraformSettings.smoothEdges ? 'active' : ''}`}
+                    style={{ padding: '1px 8px', fontSize: 9.5 }}
+                    onClick={() => setTerraformSettings({ smoothEdges: !terraformSettings.smoothEdges })}
+                  >
+                    {terraformSettings.smoothEdges ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ color: '#c4b89c' }}>Preview changes</span>
+                  <button
+                    className={`hud-btn ${terraformSettings.previewChanges ? 'active' : ''}`}
+                    style={{ padding: '1px 8px', fontSize: 9.5 }}
+                    onClick={() => setTerraformSettings({ previewChanges: !terraformSettings.previewChanges })}
+                  >
+                    {terraformSettings.previewChanges ? 'On' : 'Off'}
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 2, paddingTop: 4, borderTop: '1px solid rgba(255,255,255,0.08)', fontSize: 9.5, color: '#a89a80' }}>
+                  <span>Left click: select area · Right click: cancel</span>
+                  <span style={{ background: terraformSettings.previewChanges ? 'rgba(82, 168, 92, 0.25)' : 'rgba(120,120,120,0.2)', color: terraformSettings.previewChanges ? '#8ce87c' : '#a0a0a0', padding: '1px 6px', borderRadius: 10, fontWeight: 600 }}>
+                    Preview
+                  </span>
+                </div>
+              </div>
             </div>
           )}
 
@@ -1799,10 +1983,10 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               {(
                 [
                   { s: 0, label: 'Pause (Space)', content: <Pause size={10} /> },
-                  { s: 1, label: '1x Speed', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>1×</span> },
-                  { s: 2, label: '2x Speed', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>2×</span> },
-                  { s: 3, label: '3x Speed', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>3×</span> },
-                  { s: 5, label: '5x Speed', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>5×</span> },
+                  { s: 1, label: 'Speed 1 (Key 1)', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>1×</span> },
+                  { s: 2, label: 'Speed 2 (Key 2)', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>2×</span> },
+                  { s: 3, label: 'Speed 3 (Key 3)', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>3×</span> },
+                  { s: 5, label: 'Speed 4 / Max (Key 4)', content: <span style={{ fontSize: 9.5, fontWeight: 700 }}>5×</span> },
                 ] as const
               ).map((b) => (
                 <button
@@ -1830,9 +2014,77 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
         </div>
       </div>
 
-      {/* 3rd/1st-Person Exploration Hint */}
+      {/* 3rd/1st-Person Terraforming Context Menu (T) & Exploration Hint */}
       {cameraMode === 'fp' && (
         <>
+          {fpTerraformMenuOpen && (
+            <div
+              style={{
+                ...PANEL_STYLE,
+                position: 'fixed',
+                left: '50%',
+                top: '50%',
+                transform: 'translate(26px, -45%)',
+                width: 230,
+                padding: '6px 0',
+                pointerEvents: 'auto',
+                zIndex: 30,
+              }}
+            >
+              <div style={{ padding: '4px 10px 6px', fontSize: 11, fontWeight: 600, color: '#e8be6c', borderBottom: '1px solid rgba(198,152,82,0.25)' }}>
+                Terraforming [T]
+              </div>
+              {(
+                [
+                  { label: 'Raise ground level', mode: 'raise' as TerraformMode, slopeDir: 0 },
+                  { label: 'Lower ground level', mode: 'lower' as TerraformMode, slopeDir: 0 },
+                  { label: 'Flatten ground', mode: 'flatten' as TerraformMode, slopeDir: 0 },
+                  { label: 'Create hill', mode: 'hill' as TerraformMode, slopeDir: 0 },
+                  { label: 'Flatten with upward slope', mode: 'slope' as TerraformMode, slopeDir: 1.5 },
+                  { label: 'Flatten with downward slope', mode: 'slope' as TerraformMode, slopeDir: -1.5 },
+                  { label: 'Create ramp', mode: 'ramp' as TerraformMode, slopeDir: 2.0 },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.label}
+                  className="hud-btn"
+                  style={{
+                    width: '100%',
+                    justifyContent: 'flex-start',
+                    borderRadius: 0,
+                    border: 'none',
+                    borderBottom: '1px solid rgba(255,255,255,0.05)',
+                    padding: '6px 12px',
+                    fontSize: 10.5,
+                  }}
+                  onClick={() => {
+                    const cx = Math.round(cameraTarget[0])
+                    const cz = Math.round(cameraTarget[2])
+                    const curY = getTerrainHeight(cx, cz, seed)
+                    applyTerraformSelection(
+                      {
+                        startX: cx,
+                        startZ: cz,
+                        startY: curY,
+                        endX: cx,
+                        endZ: cz - 3,
+                        endY: curY + opt.slopeDir,
+                        mode: opt.mode,
+                        settings: { brushSize: 4, targetHeight: curY, smoothEdges: true, previewChanges: true },
+                        isDragArea: false,
+                      },
+                      seed
+                    )
+                    bumpTerrainVersion()
+                    audioSystem.playBuildPlace(true)
+                  }}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div
             style={{
               position: 'fixed',
@@ -1857,11 +2109,17 @@ export function HUD({ qaReport }: { qaReport: QAReport | null }) {
               fontSize: 11,
               display: 'flex',
               gap: 12,
+              pointerEvents: 'auto',
             }}
           >
             <span><strong>WASD</strong> Walk</span>
             <span><strong>Shift</strong> Run</span>
             <span><strong>Drag</strong> Look</span>
+            <span>
+              <button className="hud-btn" style={{ padding: '0 5px', fontSize: 10.5 }} onClick={toggleFpTerraformMenu}>
+                <strong>T</strong> Terraform
+              </button>
+            </span>
             <span><strong>V</strong> 1st/3rd Person</span>
             <span><strong>C</strong> RTS Camera</span>
           </div>

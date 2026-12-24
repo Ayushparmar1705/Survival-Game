@@ -5,6 +5,7 @@ import { Environment, Lightformer } from '@react-three/drei'
 import { useStore } from './store'
 import { clamp, smoothstep } from './systems/noise'
 import { GRAPHICS_PRESETS } from './systems/graphicsConfig'
+import { RealisticFire } from './RealisticFire'
 import { useModelAvailable } from './systems/useOptionalGLTF'
 import { getBlendedWeatherVisuals } from './systems/WeatherSystem'
 
@@ -222,8 +223,6 @@ function DisasterEffects() {
   const activeDisaster = useStore((s) => s.weatherState.activeDisaster)
   const simSpeed = useStore((s) => s.simSpeed)
   const tornadoRef = useRef<THREE.Group>(null)
-  const fireRef = useRef<THREE.Group>(null)
-  const fireLightRef = useRef<THREE.PointLight>(null)
   const lightningLightRef = useRef<THREE.PointLight>(null)
   const { camera } = useThree()
 
@@ -237,18 +236,6 @@ function DisasterEffects() {
     } else if (activeDisaster.type === 'earthquake') {
       camera.position.x += Math.sin(t * 42) * 0.08
       camera.position.y += Math.cos(t * 37) * 0.05
-    } else if (activeDisaster.type === 'forest_fire') {
-      if (fireRef.current) {
-        fireRef.current.children.forEach((ch, idx) => {
-          if (ch instanceof THREE.Mesh) {
-            const s = 0.85 + Math.sin(t * 8.5 + idx * 1.8) * 0.25
-            ch.scale.set(1, s, 1)
-          }
-        })
-      }
-      if (fireLightRef.current) {
-        fireLightRef.current.intensity = 22 + Math.sin(t * 12.0) * 6
-      }
     } else if (activeDisaster.type === 'lightning' && lightningLightRef.current) {
       lightningLightRef.current.intensity = 28 + Math.sin(t * 36) * 14
     }
@@ -300,14 +287,23 @@ function DisasterEffects() {
   }
   if (activeDisaster.type === 'forest_fire') {
     return (
-      <group ref={fireRef} position={[activeDisaster.x, 3.4, activeDisaster.z]}>
-        {[-2.2, -0.8, 0.6, 2.1].map((ox, i) => (
-          <mesh key={i} position={[ox, 1.8 + (i % 2) * 0.45, (i - 1.5) * 1.1]}>
-            <coneGeometry args={[1.3, 4.4, 7]} />
-            <meshBasicMaterial color={i % 2 === 0 ? '#ff6c1a' : '#ffaa2b'} transparent opacity={0.82} />
-          </mesh>
+      <group position={[activeDisaster.x, 3.2, activeDisaster.z]}>
+        {[
+          [-2.2, 0, -1.2, 2.4],
+          [0, 0, 0.3, 3.1],
+          [2.1, 0, -0.7, 2.5],
+          [-0.9, 0, 1.8, 2.2],
+        ].map(([ox, oy, oz, sc], i) => (
+          <RealisticFire
+            key={i}
+            position={[ox, oy, oz]}
+            scale={sc}
+            lightIntensity={i === 1 ? 26 : 0}
+            lightDistance={38}
+            sparkCount={28}
+            seedOffset={i * 3.7}
+          />
         ))}
-        <pointLight ref={fireLightRef} position={[0, 4.5, 0]} color="#ff7224" intensity={24} distance={34} />
       </group>
     )
   }

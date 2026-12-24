@@ -121,7 +121,7 @@ export class CameraController {
       this.target.addScaledVector(this.forward, ms.panDragDY * dragScale)
     }
 
-    // 8. Apply rotation (Q/E keyboard + optional right-mouse drag orbit)
+    // 8. Apply rotation (Q/E keyboard + optional right-mouse drag orbit when enabled)
     if (this.config.rotation.enabled) {
       if (kb.rotate !== 0) {
         this.targetYaw += kb.rotate * this.config.rotation.speed * dt

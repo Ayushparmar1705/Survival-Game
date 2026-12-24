@@ -66,6 +66,7 @@ function RTSCamera() {
   const cursorFocusZoom = useStore((s) => s.cursorFocusZoom)
   const cameraSpeedScale = useStore((s) => s.cameraSpeedScale)
   const zoomSensitivity = useStore((s) => s.zoomSensitivity)
+  const activeCategory = useStore((s) => s.activeCategory)
   const { camera, gl } = useThree()
 
   const controllerRef = useRef<CameraController | null>(null)
@@ -81,7 +82,8 @@ function RTSCamera() {
     ctrl.config.movementSpeed = DEFAULT_CAMERA_CONFIG.movementSpeed * cameraSpeedScale
     ctrl.config.zoom.focusOnCursor = cursorFocusZoom
     ctrl.config.zoom.sensitivity = zoomSensitivity
-  }, [edgeScrollEnabled, cursorFocusZoom, cameraSpeedScale, zoomSensitivity])
+    ctrl.config.rotation.enabled = activeCategory !== 'terraform'
+  }, [edgeScrollEnabled, cursorFocusZoom, cameraSpeedScale, zoomSensitivity, activeCategory])
 
   useEffect(() => {
     if (cameraMode !== 'rts') return
@@ -301,6 +303,7 @@ function Hotkeys() {
   const toggleCameraMode = useStore((s) => s.toggleCameraMode)
   const toggleHideUI = useStore((s) => s.toggleHideUI)
   const toggleQaMode = useStore((s) => s.toggleQaMode)
+  const toggleFpTerraformMenu = useStore((s) => s.toggleFpTerraformMenu)
   const cancelAction = useStore((s) => s.cancelAction)
   const rotateBuild = useStore((s) => s.rotateBuild)
   const simSpeed = useStore((s) => s.simSpeed)
@@ -312,7 +315,12 @@ function Hotkeys() {
       if (e.code === 'KeyG') toggleGrid()
       else if (e.code === 'KeyC') toggleCameraMode()
       else if (e.code === 'KeyR') rotateBuild()
+      else if (e.code === 'KeyT' && useStore.getState().cameraMode === 'fp') toggleFpTerraformMenu()
       else if (e.code === 'Escape') cancelAction()
+      else if (e.code === 'Digit1' || e.code === 'Numpad1') setSimSpeed(1)
+      else if (e.code === 'Digit2' || e.code === 'Numpad2') setSimSpeed(2)
+      else if (e.code === 'Digit3' || e.code === 'Numpad3') setSimSpeed(3)
+      else if (e.code === 'Digit4' || e.code === 'Numpad4') setSimSpeed(5)
       else if (e.code === 'F9') {
         e.preventDefault()
         toggleQaMode()
@@ -326,7 +334,17 @@ function Hotkeys() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [toggleGrid, toggleCameraMode, toggleHideUI, toggleQaMode, cancelAction, rotateBuild, simSpeed, setSimSpeed])
+  }, [
+    toggleGrid,
+    toggleCameraMode,
+    toggleHideUI,
+    toggleQaMode,
+    toggleFpTerraformMenu,
+    cancelAction,
+    rotateBuild,
+    simSpeed,
+    setSimSpeed,
+  ])
 
   return null
 }

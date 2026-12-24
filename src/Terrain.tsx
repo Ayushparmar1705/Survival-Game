@@ -5,7 +5,7 @@ import { clamp, fbm2D, ridgedNoise2D, smoothstep } from './systems/noise'
 import { getTextureLibrary } from './systems/textures'
 import { navigationGrid } from './navigationGrid'
 import { useModelAvailable } from './systems/useOptionalGLTF'
-import { useStore } from './store'
+import { TerraformMode, TerraformSettings, useStore } from './store'
 
 export const TERRAIN_SIZE = 200
 export const HALF_TERRAIN = TERRAIN_SIZE / 2
@@ -243,46 +243,216 @@ export function getShorelineBoatSpot(seed = 2026): { x: number; y: number; z: nu
   return { x: bx, y: Math.max(0.08, bestY), z: bestZ }
 }
 
-function applyTerraformBrush(
-  cx: number,
-  cz: number,
-  mode: 'flatten' | 'raise' | 'lower' | 'road',
-  seed: number,
-  flattenY?: number
-) {
+export interface TerraformAreaParams {
+  startX: number
+  startZ: number
+  startY: number
+  endX: number
+  endZ: number
+  endY: number
+  mode: TerraformMode
+  settings: TerraformSettings
+  isDragArea: boolean
+}
+
+function evaluateTerraformDeltaAt(
+  x: number,
+  z: number,
+  curH: number,
+  params: TerraformAreaParams
+): { deltaY: number; roadWeight: number; inside: boolean } {
+  const { startX, startZ, startY, endX, endZ, endY, mode, settings, isDragArea } = params
+  const halfBrush = Math.max(1.0, (mode === 'road' ? 2.4 : settings.brushSize * 0.5))
+
+  if (mode === 'slope' || mode === 'ramp') {
+    const dx = endX - startX
+    const dz = endZ - startZ
+    const segLen = Math.hypot(dx, dz)
+    const dirX = segLen > 0.4 ? dx / segLen : 0
+    const dirZ = segLen > 0.4 ? dz / segLen : -1
+    const effLen = Math.max(segLen, settings.brushSize)
+    const p0x = segLen > 0.4 ? startX : startX - dirX * (effLen * 0.5)
+    const p0z = segLen > 0.4 ? startZ : startZ - dirZ * (effLen * 0.5)
+    const p1x = segLen > 0.4 ? endX : startX + dirX * (effLen * 0.5)
+    const p1z = segLen > 0.4 ? endZ : startZ + dirZ * (effLen * 0.5)
+    const sdx = p1x - p0x
+    const sdz = p1z - p0z
+    const lenSq = sdx * sdx + sdz * sdz || 1
+    const rawT = ((x - p0x) * sdx + (z - p0z) * sdz) / lenSq
+    if (rawT < -0.15 || rawT > 1.15) return { deltaY: 0, roadWeight: 0, inside: false }
+
+    const t = clamp(rawT, 0, 1)
+    const px = p0x + sdx * t
+    const pz = p0z + sdz * t
+    const perpDist = Math.hypot(x - px, z - pz)
+    const halfCorridor = mode === 'ramp' ? Math.max(2.2, halfBrush * 0.65) : Math.max(2.6, halfBrush * 0.8)
+    if (perpDist > halfCorridor) return { deltaY: 0, roadWeight: 0, inside: false }
+
+    const edgeFade = settings.smoothEdges ? 1 - smoothstep(halfCorridor * 0.4, halfCorridor, perpDist) : 1.0
+    const endFade = 1 - smoothstep(0.95, 1.15, Math.abs(rawT - 0.5) * 2 - 0.05)
+    const w = edgeFade * clamp(endFade, 0.25, 1)
+
+    const loY = startY
+    const hiY = segLen > 0.4 ? endY : startY + (mode === 'ramp' ? 2.4 : 1.8)
+    const desiredY = loY + (hiY - loY) * t
+    return { deltaY: (desiredY - curH) * w, roadWeight: 0, inside: true }
+  }
+
+  // Rectangular area selection (drag) or square brush centered at cursor
+  const minX = isDragArea ? Math.min(startX, endX) - 0.5 : endX - halfBrush
+  const maxX = isDragArea ? Math.max(startX, endX) + 0.5 : endX + halfBrush
+  const minZ = isDragArea ? Math.min(startZ, endZ) - 0.5 : endZ - halfBrush
+  const maxZ = isDragArea ? Math.max(startZ, endZ) + 0.5 : endZ + halfBrush
+
+  const pad = settings.smoothEdges ? 1.5 : 0.25
+  if (x < minX - pad || x > maxX + pad || z < minZ - pad || z > maxZ + pad) {
+    return { deltaY: 0, roadWeight: 0, inside: false }
+  }
+
+  const dxOut = Math.max(minX - x, 0, x - maxX)
+  const dzOut = Math.max(minZ - z, 0, z - maxZ)
+  const distOut = Math.hypot(dxOut, dzOut)
+  if (distOut > pad) return { deltaY: 0, roadWeight: 0, inside: false }
+
+  const edgeW = settings.smoothEdges ? 1 - smoothstep(0, pad, distOut) : 1.0
+  const cx = (minX + maxX) * 0.5
+  const cz = (minZ + maxZ) * 0.5
+  const rx = Math.max(1, (maxX - minX) * 0.5 + pad)
+  const rz = Math.max(1, (maxZ - minZ) * 0.5 + pad)
+  const radialNorm = clamp(Math.hypot((x - cx) / rx, (z - cz) / rz), 0, 1)
+
+  if (mode === 'road') {
+    const rw = (1 - smoothstep(0.45, 1.0, radialNorm)) * 0.85
+    return { deltaY: 0, roadWeight: rw, inside: true }
+  }
+  if (mode === 'raise') {
+    return { deltaY: 1.05 * edgeW, roadWeight: 0, inside: true }
+  }
+  if (mode === 'lower') {
+    return { deltaY: -1.05 * edgeW, roadWeight: 0, inside: true }
+  }
+  if (mode === 'hill') {
+    const dome = Math.pow(Math.cos(radialNorm * (Math.PI * 0.5)), 1.35)
+    return { deltaY: 2.35 * dome * (settings.smoothEdges ? 1 : 1.15), roadWeight: 0, inside: true }
+  }
+  // Flatten to targetHeight
+  const flatW = settings.smoothEdges ? edgeW * 0.88 : 1.0
+  return { deltaY: (settings.targetHeight - curH) * flatW, roadWeight: 0, inside: true }
+}
+
+export function applyTerraformSelection(params: TerraformAreaParams, seed = 2026) {
   ensureBuffers(seed)
-  const radius = mode === 'road' ? 2.4 : 6.0
   const cell = TERRAIN_SIZE / TERRAIN_SEGMENTS
-  const minIx = Math.max(0, Math.floor((cx - radius + HALF_TERRAIN) / cell))
-  const maxIx = Math.min(TERRAIN_SEGMENTS, Math.ceil((cx + radius + HALF_TERRAIN) / cell))
-  const minIz = Math.max(0, Math.floor((cz - radius + HALF_TERRAIN) / cell))
-  const maxIz = Math.min(TERRAIN_SEGMENTS, Math.ceil((cz + radius + HALF_TERRAIN) / cell))
-  const target = flattenY ?? getTerrainHeight(cx, cz, seed)
+  const pad = Math.max(params.settings.brushSize, 4) + 2
+  const minWorldX = Math.min(params.startX, params.endX) - pad
+  const maxWorldX = Math.max(params.startX, params.endX) + pad
+  const minWorldZ = Math.min(params.startZ, params.endZ) - pad
+  const maxWorldZ = Math.max(params.startZ, params.endZ) + pad
+
+  const minIx = Math.max(0, Math.floor((minWorldX + HALF_TERRAIN) / cell))
+  const maxIx = Math.min(TERRAIN_SEGMENTS, Math.ceil((maxWorldX + HALF_TERRAIN) / cell))
+  const minIz = Math.max(0, Math.floor((minWorldZ + HALF_TERRAIN) / cell))
+  const maxIz = Math.min(TERRAIN_SEGMENTS, Math.ceil((maxWorldZ + HALF_TERRAIN) / cell))
 
   for (let iz = minIz; iz <= maxIz; iz++) {
     const z = iz * cell - HALF_TERRAIN
     for (let ix = minIx; ix <= maxIx; ix++) {
       const x = ix * cell - HALF_TERRAIN
-      const d = Math.hypot(x - cx, z - cz)
-      if (d > radius) continue
-      const f = 1 - smoothstep(0, radius, d)
       const idx = iz * STRIDE + ix
-      if (mode === 'road') {
-        roadPaint[idx] = clamp(roadPaint[idx] + f * 0.65, 0, 1)
-      } else if (mode === 'raise') {
-        heightDelta[idx] = clamp(heightDelta[idx] + f * 0.38, -8, 16)
-      } else if (mode === 'lower') {
-        heightDelta[idx] = clamp(heightDelta[idx] - f * 0.38, -8, 16)
-      } else if (mode === 'flatten') {
-        const cur = getBaseHeight(x, z, seed) + heightDelta[idx]
-        heightDelta[idx] += (target - cur) * f * 0.28
+      const curH = getBaseHeight(x, z, seed) + heightDelta[idx]
+      const { deltaY, roadWeight, inside } = evaluateTerraformDeltaAt(x, z, curH, params)
+      if (!inside) continue
+
+      if (params.mode === 'road') {
+        roadPaint[idx] = clamp(roadPaint[idx] + roadWeight, 0, 1)
+      } else {
+        heightDelta[idx] = clamp(heightDelta[idx] + deltaY, -9, 20)
       }
     }
   }
-  if (mode === 'road') {
-    navigationGrid.stampRoadWorld(cx, cz, radius)
+  if (params.mode === 'road') {
+    const cx = (params.startX + params.endX) * 0.5
+    const cz = (params.startZ + params.endZ) * 0.5
+    navigationGrid.stampRoadWorld(cx, cz, Math.max(2.4, params.settings.brushSize * 0.5))
   }
+  navigationGrid.rebuild(useStore.getState().buildings)
 }
+
+export function applyTerraformBrush(
+  cx: number,
+  cz: number,
+  mode: TerraformMode,
+  seed: number,
+  flattenY?: number
+) {
+  const settings = useStore.getState().terraformSettings
+  applyTerraformSelection(
+    {
+      startX: cx,
+      startZ: cz,
+      startY: flattenY ?? getTerrainHeight(cx, cz, seed),
+      endX: cx,
+      endZ: cz,
+      endY: flattenY ?? getTerrainHeight(cx, cz, seed),
+      mode,
+      settings: flattenY !== undefined ? { ...settings, targetHeight: flattenY } : settings,
+      isDragArea: false,
+    },
+    seed
+  )
+}
+
+const SELECTION_VERT = /* glsl */ `
+uniform float uPreviewActive;
+varying vec3 vWorldPos;
+varying vec2 vLocalUv;
+varying float vDelta;
+attribute float aPreviewDelta;
+
+void main() {
+  vLocalUv = uv;
+  vDelta = aPreviewDelta;
+  vec3 pos = position;
+  pos.y += aPreviewDelta * uPreviewActive;
+  vec4 wp = modelMatrix * vec4(pos, 1.0);
+  vWorldPos = wp.xyz;
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`
+
+const SELECTION_FRAG = /* glsl */ `
+uniform vec3 uAccentColor;
+uniform vec4 uRectBounds; // minX, minZ, maxX, maxZ
+uniform float uIsSlopeMode;
+uniform float uTime;
+varying vec3 vWorldPos;
+varying vec2 vLocalUv;
+varying float vDelta;
+
+void main() {
+  // Crisp 1m x 1m world-space terrain grid lines conforming to surface contours
+  vec2 g = abs(fract(vWorldPos.xz - 0.5) - 0.5) / max(fwidth(vWorldPos.xz), vec2(0.015));
+  float line = 1.0 - clamp(min(g.x, g.y), 0.0, 1.0);
+
+  // Outer perimeter glow around active selection box
+  float borderX = min(vLocalUv.x, 1.0 - vLocalUv.x);
+  float borderY = min(vLocalUv.y, 1.0 - vLocalUv.y);
+  float border = 1.0 - smoothstep(0.0, 0.038, min(borderX, borderY));
+
+  float pulse = 0.84 + sin(uTime * 4.5) * 0.16;
+  vec3 deltaTint = vDelta > 0.06
+    ? vec3(0.45, 0.92, 0.42)
+    : vDelta < -0.06
+      ? vec3(0.95, 0.48, 0.28)
+      : uAccentColor;
+
+  vec3 col = mix(deltaTint, vec3(1.0, 0.95, 0.65), max(line * 0.65, border));
+  float alpha = clamp(0.14 + line * 0.52 + border * 0.62, 0.0, 0.86) * pulse;
+  if (alpha < 0.03) discard;
+
+  gl_FragColor = vec4(col, alpha);
+}
+`
 
 export function IslandTerrain() {
   const seed = useStore((s) => s.seed)
@@ -290,14 +460,56 @@ export function IslandTerrain() {
   const terrainVersion = useStore((s) => s.terrainVersion)
   const activeCategory = useStore((s) => s.activeCategory)
   const terraformMode = useStore((s) => s.terraformMode)
+  const terraformSettings = useStore((s) => s.terraformSettings)
   const bumpTerrainVersion = useStore((s) => s.bumpTerrainVersion)
   const setSelectedEntity = useStore((s) => s.setSelectedEntity)
+  const setTerraformSelectionInfo = useStore((s) => s.setTerraformSelectionInfo)
+  const setTerraformSettings = useStore((s) => s.setTerraformSettings)
+  const cameraMode = useStore((s) => s.cameraMode)
+  const fpTerraformMenuOpen = useStore((s) => s.fpTerraformMenuOpen)
+  const cameraTarget = useStore((s) => s.cameraTarget)
 
   const textures = useMemo(() => getTextureLibrary(), [])
-  const paintingRef = useRef(false)
-  const flattenTargetRef = useRef<number | undefined>(undefined)
-  const brushRingRef = useRef<THREE.Mesh>(null)
+  const draggingRef = useRef(false)
+  const dragStartRef = useRef<{ x: number; y: number; z: number } | null>(null)
+  const hoverPointRef = useRef<{ x: number; y: number; z: number } | null>(null)
+  const previewMeshRef = useRef<THREE.Mesh>(null)
   const lastStampRef = useRef(0)
+
+  const previewGridSegs = 28
+  const previewGeo = useMemo(() => {
+    const g = new THREE.PlaneGeometry(1, 1, previewGridSegs, previewGridSegs)
+    g.rotateX(-Math.PI / 2)
+    const count = g.attributes.position.count
+    g.setAttribute('aPreviewDelta', new THREE.BufferAttribute(new Float32Array(count), 1))
+    return g
+  }, [])
+
+  const previewMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        vertexShader: SELECTION_VERT,
+        fragmentShader: SELECTION_FRAG,
+        uniforms: {
+          uPreviewActive: { value: 1.0 },
+          uAccentColor: { value: new THREE.Color('#f4d259') },
+          uRectBounds: { value: new THREE.Vector4(0, 0, 1, 1) },
+          uIsSlopeMode: { value: 0 },
+          uTime: { value: 0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    []
+  )
+
+  useEffect(() => {
+    return () => {
+      previewGeo.dispose()
+      previewMat.dispose()
+    }
+  }, [previewGeo, previewMat])
 
     // Bind height & road samplers into the 1m x 1m navigation grid
   useEffect(() => {
@@ -520,7 +732,7 @@ export function IslandTerrain() {
     return mat
   }, [splatTex])
 
-  useFrame(() => {
+  useFrame((state) => {
     const ws = useStore.getState().weatherState
     const targetSnow = clamp(ws.snowDepth, 0, 1)
     const isRaining =
@@ -529,19 +741,101 @@ export function IslandTerrain() {
     snowUniformRef.current.value = THREE.MathUtils.lerp(snowUniformRef.current.value, targetSnow, 0.05)
     wetnessUniformRef.current.value = THREE.MathUtils.lerp(wetnessUniformRef.current.value, targetWet, 0.05)
     terrainMaterial.roughness = THREE.MathUtils.lerp(0.92, 0.42, wetnessUniformRef.current.value)
+
+    // Update ShaderMaterial terrain grid selection & live height preview
+    const mesh = previewMeshRef.current
+    if (!mesh) return
+    const fpMode = cameraMode === 'fp' && fpTerraformMenuOpen
+    const showPreview = (activeCategory === 'terraform' && hoverPointRef.current !== null) || fpMode
+    mesh.visible = showPreview
+    if (!showPreview) return
+
+    previewMat.uniforms.uTime.value = state.clock.elapsedTime
+    previewMat.uniforms.uPreviewActive.value = terraformSettings.previewChanges ? 1.0 : 0.0
+    previewMat.uniforms.uAccentColor.value.set(
+      fpMode
+        ? '#58e366'
+        : terraformMode === 'road'
+          ? '#d6a45e'
+          : terraformMode === 'lower'
+            ? '#f0864a'
+            : '#f4d259'
+    )
+
+    const curPt = fpMode
+      ? {
+          x: Math.round(cameraTarget[0]),
+          y: getTerrainHeight(Math.round(cameraTarget[0]), Math.round(cameraTarget[2]), seed),
+          z: Math.round(cameraTarget[2]),
+        }
+      : hoverPointRef.current!
+
+    const startPt = draggingRef.current && dragStartRef.current ? dragStartRef.current : curPt
+    const dragDist = Math.hypot(curPt.x - startPt.x, curPt.z - startPt.z)
+    const isDragArea = draggingRef.current && dragDist > 1.2
+
+    const halfB = fpMode ? 1.0 : terraformMode === 'road' ? 2.0 : terraformSettings.brushSize * 0.5
+    const minX = isDragArea
+      ? Math.min(Math.round(startPt.x), Math.round(curPt.x)) - 1
+      : curPt.x - halfB
+    const maxX = isDragArea
+      ? Math.max(Math.round(startPt.x), Math.round(curPt.x)) + 1
+      : curPt.x + halfB
+    const minZ = isDragArea
+      ? Math.min(Math.round(startPt.z), Math.round(curPt.z)) - 1
+      : curPt.z - halfB
+    const maxZ = isDragArea
+      ? Math.max(Math.round(startPt.z), Math.round(curPt.z)) + 1
+      : curPt.z + halfB
+
+    const pos = previewGeo.attributes.position as THREE.BufferAttribute
+    const dAttr = previewGeo.attributes.aPreviewDelta as THREE.BufferAttribute
+    const areaParams: TerraformAreaParams = {
+      startX: startPt.x,
+      startZ: startPt.z,
+      startY: startPt.y,
+      endX: curPt.x,
+      endZ: curPt.z,
+      endY: curPt.y,
+      mode: terraformMode,
+      settings: terraformSettings,
+      isDragArea,
+    }
+
+    const spanX = Math.max(2, maxX - minX)
+    const spanZ = Math.max(2, maxZ - minZ)
+    for (let iz = 0; iz <= previewGridSegs; iz++) {
+      const fz = iz / previewGridSegs
+      const wz = minZ + fz * spanZ
+      for (let ix = 0; ix <= previewGridSegs; ix++) {
+        const fx = ix / previewGridSegs
+        const wx = minX + fx * spanX
+        const idx = iz * (previewGridSegs + 1) + ix
+        const baseY = getTerrainHeight(wx, wz, seed)
+        const { deltaY } = evaluateTerraformDeltaAt(wx, wz, baseY, areaParams)
+        pos.setXYZ(idx, wx, baseY + 0.09, wz)
+        dAttr.setX(idx, fpMode ? 0 : deltaY)
+      }
+    }
+    pos.needsUpdate = true
+    dAttr.needsUpdate = true
+    previewGeo.computeBoundingSphere()
   })
 
   const handlePointerMove = (e: ThreeEvent<PointerEvent>) => {
     if (activeCategory !== 'terraform') return
     e.stopPropagation()
-    if (brushRingRef.current) {
-      brushRingRef.current.position.set(e.point.x, e.point.y + 0.14, e.point.z)
-      brushRingRef.current.visible = true
-    }
-    if (paintingRef.current && performance.now() - lastStampRef.current > 45) {
-      lastStampRef.current = performance.now()
-      applyTerraformBrush(e.point.x, e.point.z, terraformMode, seed, flattenTargetRef.current)
-      bumpTerrainVersion()
+    hoverPointRef.current = { x: e.point.x, y: e.point.y, z: e.point.z }
+
+    if (draggingRef.current && dragStartRef.current) {
+      const w = Math.max(1, Math.round(Math.abs(e.point.x - dragStartRef.current.x)) + 1)
+      const h = Math.max(1, Math.round(Math.abs(e.point.z - dragStartRef.current.z)) + 1)
+      setTerraformSelectionInfo(`${w} × ${h}`)
+      if (terraformMode === 'road' && performance.now() - lastStampRef.current > 45) {
+        lastStampRef.current = performance.now()
+        applyTerraformBrush(e.point.x, e.point.z, 'road', seed)
+        bumpTerrainVersion()
+      }
     }
   }
 
@@ -555,36 +849,75 @@ export function IslandTerrain() {
         castShadow
         onPointerMove={handlePointerMove}
         onPointerDown={(e) => {
-          if (activeCategory !== 'terraform' || e.button !== 0) return
+          if (activeCategory !== 'terraform') return
+          if (e.button === 2) {
+            e.stopPropagation()
+            draggingRef.current = false
+            dragStartRef.current = null
+            setTerraformSelectionInfo(null)
+            return
+          }
+          if (e.button !== 0) return
           e.stopPropagation()
-          paintingRef.current = true
-          flattenTargetRef.current = e.point.y
-          applyTerraformBrush(e.point.x, e.point.z, terraformMode, seed, flattenTargetRef.current)
+          const pt = { x: e.point.x, y: e.point.y, z: e.point.z }
+          hoverPointRef.current = pt
+          draggingRef.current = true
+          dragStartRef.current = pt
+          if (terraformMode === 'flatten') {
+            setTerraformSettings({ targetHeight: Number(e.point.y.toFixed(1)) })
+          }
+          if (terraformMode === 'road') {
+            applyTerraformBrush(pt.x, pt.z, 'road', seed)
+            bumpTerrainVersion()
+          }
+        }}
+        onPointerUp={(e) => {
+          if (activeCategory !== 'terraform' || e.button !== 0 || !draggingRef.current) return
+          e.stopPropagation()
+          const start = dragStartRef.current ?? { x: e.point.x, y: e.point.y, z: e.point.z }
+          const end = { x: e.point.x, y: e.point.y, z: e.point.z }
+          const dragDist = Math.hypot(end.x - start.x, end.z - start.z)
+          draggingRef.current = false
+          dragStartRef.current = null
+          setTerraformSelectionInfo(null)
+
+          applyTerraformSelection(
+            {
+              startX: start.x,
+              startZ: start.z,
+              startY: start.y,
+              endX: end.x,
+              endZ: end.z,
+              endY: end.y,
+              mode: terraformMode,
+              settings: terraformSettings,
+              isDragArea: dragDist > 1.2,
+            },
+            seed
+          )
           bumpTerrainVersion()
         }}
-        onPointerUp={() => {
-          paintingRef.current = false
-          flattenTargetRef.current = undefined
+        onContextMenu={(e) => {
+          if (activeCategory === 'terraform') {
+            e.stopPropagation()
+            draggingRef.current = false
+            dragStartRef.current = null
+            setTerraformSelectionInfo(null)
+          }
         }}
         onPointerLeave={() => {
-          paintingRef.current = false
-          if (brushRingRef.current) brushRingRef.current.visible = false
+          hoverPointRef.current = null
+          draggingRef.current = false
+          dragStartRef.current = null
+          setTerraformSelectionInfo(null)
         }}
         onClick={(e) => {
           if (activeCategory === 'select' && e.delta < 5) setSelectedEntity(null)
         }}
       />
 
-      {/* Terraforming / Road Paving Brush Ring */}
-      <mesh ref={brushRingRef} rotation={[-Math.PI / 2, 0, 0]} visible={false}>
-        <ringGeometry args={[terraformMode === 'road' ? 2.1 : 5.6, terraformMode === 'road' ? 2.4 : 6.0, 40]} />
-        <meshBasicMaterial
-          color={terraformMode === 'road' ? '#c99c62' : '#e8be6c'}
-          transparent
-          opacity={0.85}
-          depthWrite={false}
-        />
-      </mesh>
+      {/* ShaderMaterial Conforming Terrain Grid Highlight & Height Preview */}
+      <mesh ref={previewMeshRef} geometry={previewGeo} material={previewMat} visible={false} frustumCulled={false} />
     </group>
   )
 }

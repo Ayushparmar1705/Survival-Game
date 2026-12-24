@@ -147,6 +147,7 @@ function getSeasonalGrassPalette(season: Season) {
 export function RealisticGrass() {
   const seed = useStore((s) => s.seed)
   const season = useStore((s) => s.season)
+  const terrainVersion = useStore((s) => s.terrainVersion)
   const buildings = useStore((s) => s.buildings)
   const graphicsQuality = useStore((s) => s.graphicsQuality)
 
@@ -386,7 +387,8 @@ export function RealisticGrass() {
     const count = instances.length
     for (let i = 0; i < count; i++) {
       const e = instances[i]
-      dummy.position.set(e.x, e.y, e.z)
+      const curY = getTerrainHeight(e.x, e.z, seed) - 0.03
+      dummy.position.set(e.x, curY, e.z)
       dummy.rotation.set(e.leanX, e.rotY, e.leanZ)
       dummy.scale.set(e.scaleX, e.scaleY, e.scaleZ)
       dummy.updateMatrix()
@@ -403,7 +405,7 @@ export function RealisticGrass() {
 
     mesh.instanceMatrix.needsUpdate = true
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  }, [instances])
+  }, [instances, seed, terrainVersion])
 
   // Update active instance count per graphics quality tier without rebuilding geometry
   useEffect(() => {

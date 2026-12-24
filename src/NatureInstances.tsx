@@ -222,6 +222,7 @@ function createBerryPositions(bushes: TransformEntry[], rng: () => number): Tran
 export function NatureInstances() {
   const seed = useStore((s) => s.seed)
   const season = useStore((s) => s.season)
+  const terrainVersion = useStore((s) => s.terrainVersion)
   const textures = useMemo(() => getTextureLibrary(), [])
   const hasPineGLB = useModelAvailable('/models/pine.glb')
   const hasOakGLB = useModelAvailable('/models/oak_tree.glb')
@@ -544,7 +545,8 @@ export function NatureInstances() {
     ) => {
       if (!mesh) return
       list.forEach((item, i) => {
-        dummy.position.set(item.x, item.y, item.z)
+        const curY = getTerrainHeight(item.x, item.z, seed) - 0.12
+        dummy.position.set(item.x, curY, item.z)
         dummy.rotation.set(item.rotX, item.rotY, item.rotZ)
         dummy.scale.set(item.scaleX, item.scaleY, item.scaleZ)
         dummy.updateMatrix()
@@ -641,7 +643,7 @@ export function NatureInstances() {
     }))
     navigationGrid.setNatureObstacles(treeBoxes, rockBoxes)
     navigationGrid.rebuild(useStore.getState().buildings)
-  }, [data, season])
+  }, [data, season, seed, terrainVersion])
 
   useFrame((_, rawDelta) => {
     const s = useStore.getState()

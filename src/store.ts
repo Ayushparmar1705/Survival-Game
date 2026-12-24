@@ -89,7 +89,14 @@ export type ToolCategory =
 
 export type BuildableType = BuildingType
 
-export type TerraformMode = 'flatten' | 'raise' | 'lower' | 'road'
+export type TerraformMode = 'raise' | 'lower' | 'flatten' | 'hill' | 'slope' | 'ramp' | 'road'
+
+export interface TerraformSettings {
+  brushSize: number
+  targetHeight: number
+  smoothEdges: boolean
+  previewChanges: boolean
+}
 
 export type Profession =
   | 'laborer'
@@ -1015,6 +1022,12 @@ export interface GameState {
   rotateBuild: () => void
   terraformMode: TerraformMode
   setTerraformMode: (mode: TerraformMode) => void
+  terraformSettings: TerraformSettings
+  setTerraformSettings: (partial: Partial<TerraformSettings>) => void
+  terraformSelectionInfo: string | null
+  setTerraformSelectionInfo: (info: string | null) => void
+  fpTerraformMenuOpen: boolean
+  toggleFpTerraformMenu: () => void
   movingStructureId: string | null
   startMovingStructure: (id: string) => void
   placeMovedStructure: (id: string, x: number, z: number) => boolean
@@ -1300,6 +1313,18 @@ export const useStore = create<GameState>((set, get) => ({
   rotateBuild: () => set((s) => ({ buildRotation: (s.buildRotation + Math.PI / 4) % (Math.PI * 2) })),
   terraformMode: 'flatten',
   setTerraformMode: (mode) => set({ terraformMode: mode }),
+  terraformSettings: {
+    brushSize: 8,
+    targetHeight: 3.2,
+    smoothEdges: true,
+    previewChanges: true,
+  },
+  setTerraformSettings: (partial) =>
+    set((s) => ({ terraformSettings: { ...s.terraformSettings, ...partial } })),
+  terraformSelectionInfo: null,
+  setTerraformSelectionInfo: (info) => set({ terraformSelectionInfo: info }),
+  fpTerraformMenuOpen: false,
+  toggleFpTerraformMenu: () => set((s) => ({ fpTerraformMenuOpen: !s.fpTerraformMenuOpen })),
   movingStructureId: null,
   startMovingStructure: (id) => set({ movingStructureId: id, selectedBuildType: null }),
   placeMovedStructure: (id, x, z) => {

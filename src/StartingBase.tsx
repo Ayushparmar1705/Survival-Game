@@ -15,6 +15,7 @@ import { BUILDING_FOOTPRINTS, navigationGrid } from './navigationGrid'
 import { CropType, LIVESTOCK_DEFS, LivestockType, OrchardType, PlacedBuilding, useStore } from './store'
 import { CROP_DEFS } from './systems/WeatherSystem'
 import { clamp, createRng } from './systems/noise'
+import { RealisticFire } from './RealisticFire'
 import { useModelAvailable } from './systems/useOptionalGLTF'
 
 interface BaseMats {
@@ -374,16 +375,6 @@ function StoneWell({ mats }: { mats: BaseMats }) {
 }
 
 function Campfire({ mats }: { mats: BaseMats }) {
-  const flameRef = useRef<THREE.Mesh>(null)
-  const lightRef = useRef<THREE.PointLight>(null)
-
-  useFrame((state) => {
-    const t = state.clock.elapsedTime
-    const flick = 0.86 + Math.sin(t * 9.2) * 0.12 + Math.cos(t * 14.5) * 0.08
-    if (flameRef.current) flameRef.current.scale.set(1, flick * 1.18, 1)
-    if (lightRef.current) lightRef.current.intensity = 10.0 * flick
-  })
-
   return (
     <group>
       {Array.from({ length: 10 }).map((_, i) => {
@@ -395,15 +386,12 @@ function Campfire({ mats }: { mats: BaseMats }) {
         )
       })}
       {[0.3, 1.4, 2.45].map((r, i) => (
-        <mesh key={i} position={[0, 0.22, 0]} rotation={[0.26, r, Math.PI / 2]} material={mats.darkWood}>
+        <mesh key={i} position={[0, 0.2, 0]} rotation={[0.26, r, Math.PI / 2]} material={mats.darkWood} castShadow>
           <cylinderGeometry args={[0.09, 0.1, 1.2, 7]} />
         </mesh>
       ))}
-      <mesh ref={flameRef} position={[0, 0.56, 0]} material={mats.ember}>
-        <coneGeometry args={[0.38, 0.96, 7]} />
-      </mesh>
-      <pointLight ref={lightRef} position={[0, 1.25, 0]} color="#ff9944" intensity={10} distance={18} decay={2} />
-      <SmokePlume position={[0, 1.18, 0]} />
+      <RealisticFire position={[0, 0.14, 0]} scale={1.18} lightIntensity={13} lightDistance={20} sparkCount={34} />
+      <SmokePlume position={[0, 1.38, 0]} />
       {[0.2, 2.3, 4.35].map((a, i) => (
         <mesh
           key={i}
@@ -1335,9 +1323,7 @@ function renderStructure(
       return (
         <group>
           <WorkshopBuilding mats={mats} width={5.2} depth={4.2} wallHeight={2.4} roofHeight={1.9} variant="stone" />
-          <mesh position={[2.1, 0.7, 1.5]} material={mats.ember}>
-            <sphereGeometry args={[0.35, 8, 8]} />
-          </mesh>
+          <RealisticFire position={[2.1, 0.55, 1.5]} scale={0.72} lightIntensity={8} lightDistance={12} sparkCount={18} seedOffset={4.2} />
         </group>
       )
     case 'carpenter':
@@ -1476,6 +1462,7 @@ function BuildGridOverlay({
 
 export function StartingBase() {
   const seed = useStore((s) => s.seed)
+  const terrainVersion = useStore((s) => s.terrainVersion)
   const timeOfDay = useStore((s) => s.timeOfDay)
   const buildings = useStore((s) => s.buildings)
   const movingStructureId = useStore((s) => s.movingStructureId)
@@ -1494,10 +1481,10 @@ export function StartingBase() {
   const hasShackGLB = useModelAvailable('/models/shack.glb')
   const hasWellGLB = useModelAvailable('/models/well.glb')
 
-  // Rebuild 1m x 1m occupancy grid whenever buildings are added or moved
+  // Rebuild 1m x 1m occupancy grid whenever buildings or sculpted terrain change
   useEffect(() => {
     navigationGrid.rebuild(buildings)
-  }, [buildings])
+  }, [buildings, terrainVersion])
 
   useFrame(() => {
     const isDusk = timeOfDay > 16.2 || timeOfDay < 7.0

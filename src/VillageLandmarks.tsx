@@ -11,6 +11,7 @@ import {
   getWalkSurfaceHeight,
 } from './Terrain'
 import { getTextureLibrary } from './systems/textures'
+import { RealisticFire } from './RealisticFire'
 import { useStore } from './store'
 
 function BridgeStructure({
@@ -49,15 +50,19 @@ function BridgeStructure({
           <mesh material={mats.stone} castShadow receiveShadow>
             <boxGeometry args={[width + 0.6, 3.0, 1.5]} />
           </mesh>
-          {/* Glowing torch braziers at bridge entrances */}
+          {/* Glowing torch braziers with realistic 3D volumetric flames at bridge entrances */}
           {[-width * 0.48, width * 0.48].map((bx, bIdx) => (
             <group key={bIdx} position={[bx, 2.05, 0]}>
               <mesh material={mats.stone} castShadow>
                 <cylinderGeometry args={[0.32, 0.42, 1.2, 8]} />
               </mesh>
-              <mesh position={[0, 0.72, 0]} material={mats.ember}>
-                <sphereGeometry args={[0.24, 8, 6]} />
-              </mesh>
+              <RealisticFire
+                position={[0, 0.58, 0]}
+                scale={0.56}
+                lightIntensity={0}
+                sparkCount={8}
+                seedOffset={idx * 2.3 + bIdx * 1.1}
+              />
             </group>
           ))}
         </group>
